@@ -3,10 +3,10 @@ import { requireFunction } from './runtime.js';
 import { integer, number } from './schema.js';
 
 export function createCombat(ctx) {
-    const { add, body, pathfinderModule, perception, r2, sleepAbortable } = ctx;
+    const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
     add(
         'attack',
-        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage.',
+        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             swings: integer(1, 100),
@@ -14,6 +14,7 @@ export function createCombat(ctx) {
             chase: { type: 'boolean' },
             max_distance: integer(2, 64),
             until_dead: { type: 'boolean' },
+            teammate: { type: 'boolean' },
         },
         async (a, { bot: active, signal }) => {
             const maxSwings = a.swings ?? (a.until_dead === false ? 1 : Infinity);
@@ -23,6 +24,22 @@ export function createCombat(ctx) {
             const start = active.entities[a.id];
             if (!start || start.isValid === false)
                 throw failWith('not_found', `Entity ${a.id} is not here (gone, killed or despawned).`);
+            if (start === active.entity || a.id === active.entity?.id)
+                throw failWith('validation', `Entity ${a.id} is you.`);
+            // Hitting an item, orb, arrow or vehicle gets you kicked from the server.
+            if (start.type !== 'player' && ['other', 'projectile', 'orb', 'object', 'global'].includes(start.type))
+                throw failWith(
+                    'validation',
+                    `Entity ${a.id} is a ${start.name ?? 'thing'}, not a creature; attack only hits mobs, animals and players.`,
+                );
+            const mate =
+                start.type === 'player' &&
+                (peers ?? []).find(p => p.toLowerCase() === String(start.username ?? '').toLowerCase());
+            if (mate && a.teammate !== true)
+                throw failWith(
+                    'validation',
+                    `${mate} is your teammate, not prey or a threat. attack refuses teammates unless you pass teammate=true.`,
+                );
             const vis = e => requireFunction(perception, 'isEntityVisible')(active, e, 24);
             const face = async e => {
                 if (e.position.distanceTo(active.entity.position) <= 24)

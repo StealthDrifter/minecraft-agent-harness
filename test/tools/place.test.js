@@ -8,7 +8,10 @@ import minecraftData from 'minecraft-data';
 const registry = minecraftData('1.21.4');
 
 const key = p => `${p.x},${p.y},${p.z}`;
-function makeWorld(solids, { mode = 'creative', at = [0.5, -60, 0.5], path = () => 'success', item = true } = {}) {
+function makeWorld(
+    solids,
+    { mode = 'creative', at = [0.5, -60, 0.5], path = () => 'success', item = true, built = null } = {},
+) {
     const cells = new Map(solids.map(([x, y, z, name = 'stone']) => [key({ x, y, z }), name]));
     const block = p => {
         const n = cells.get(key(p)) ?? 'air';
@@ -98,6 +101,7 @@ function makeWorld(solids, { mode = 'creative', at = [0.5, -60, 0.5], path = () 
         perception,
         skills: survival,
         observe: async () => ({ state: {}, frame: null }),
+        built,
     });
     return { b, cells, placed, log, dug, run: (n, a) => tools.find(t => t.name === n).execute('id', a), tools };
 }
@@ -442,4 +446,29 @@ test('place_box with its bottom layer inside the ground refuses fast and gives t
     assert.equal(failureCode(r), 'occupied_target', JSON.stringify(r.details).slice(0, 500));
     assert.match(r.content[0].text, /underground.*surface here is at y=-58; use y1=-57/);
     assert.deepEqual(w.dug, []);
+});
+
+test('place_box refuses a box that overlaps blocks a teammate built, naming them', async () => {
+    const theirs = new Set(['1,-60,0', '1,-59,0']);
+    const built = {
+        has: p => theirs.has(`${p.x},${p.y},${p.z}`),
+        builder: p => (theirs.has(`${p.x},${p.y},${p.z}`) ? 'Bram' : null),
+    };
+    const w = makeWorld([...floor, [1, -60, 0, 'birch_planks'], [1, -59, 0, 'birch_planks']], {
+        at: [-5.5, -60, -5.5],
+        built,
+    });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -59,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(failureCode(r), 'occupied_target');
+    assert.match(r.content[0].text, /overlaps what Bram built/);
+    assert.equal(w.placed.length, 0);
 });

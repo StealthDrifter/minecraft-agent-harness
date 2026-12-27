@@ -528,6 +528,22 @@ export function createBuilding(ctx) {
                     cells.splice(i, 1);
                 }
             }
+            // Building inside what a teammate built is nearly always a mix-up of sites; say whose it is.
+            const me = active.username;
+            const theirs = obstructed.filter(o => {
+                const by = ctx.built?.builder?.(o.at);
+                return by && by !== me;
+            });
+            if (theirs.length) {
+                const names = [...new Set(theirs.map(o => ctx.built.builder(o.at)))];
+                const xs = theirs.map(o => o.at.x),
+                    zs = theirs.map(o => o.at.z);
+                throw failWith(
+                    'occupied_target',
+                    `This box overlaps what ${names.join(' and ')} built: ${theirs.length} of its cells hold their ${[...new Set(theirs.map(o => o.block))].slice(0, 3).join(', ')} (x ${Math.min(...xs)}..${Math.max(...xs)}, z ${Math.min(...zs)}..${Math.max(...zs)}). Pick a site beside it that does not touch it.`,
+                    { builtBy: names, overlap: theirs.slice(0, 6).map(o => o.at) },
+                );
+            }
             if (obstructed.length && obstructed.length * 2 > obstructed.length + cells.length)
                 throw failWith(
                     'occupied_target',
@@ -665,19 +681,39 @@ export function createBuilding(ctx) {
                           need: left,
                           next: `get ${left} more ${a.block}, then place_box again`,
                       }
-                    : stopped === 'time'
+                    : stopped === 'time' && done.size
                       ? { stopped: 'time limit', next: 'call place_box again with the same box to continue' }
                       : {}),
             };
-            if (!done.size && !present.size && left && stopped !== 'time')
+            const unreachable = [...failures.values()].filter(
+                f => f.code === 'timeout' || /reach/.test(f.reason ?? ''),
+            );
+            if (left && !done.size) {
+                // Other full blocks you carry, in case the requested one ran out.
+                const others = active.inventory
+                    .items()
+                    .filter(
+                        i =>
+                            i.name !== a.block &&
+                            active.registry?.blocksByName?.[i.name]?.boundingBox === 'block' &&
+                            i.count >= 4,
+                    )
+                    .reduce((m, i) => m.set(i.name, (m.get(i.name) ?? 0) + i.count), new Map());
+                const alt = others.size
+                    ? ` You carry ${[...others].map(([n, c]) => `${c} ${n}`).join(', ')}, which could be used instead.`
+                    : '';
                 throw failWith(
-                    stopped === 'out_of_blocks' ? 'missing_item' : 'action_failed',
+                    stopped === 'out_of_blocks' ? 'missing_item' : unreachable.length ? 'no_path' : 'action_failed',
                     stopped === 'out_of_blocks'
-                        ? `You have no ${a.block}. Get ${left} first.`
+                        ? `You have no ${a.block}. Get ${left} first.${alt}`
                         : (ground?.hint ??
-                              `Placed nothing; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`),
+                              (unreachable.length >= failures.size / 2 && failures.size
+                                  ? `Placed nothing this time: ${unreachable.length} cell(s) could not be reached from any spot you could stand on (first at ${cellKey(unreachable[0].at)}). Trying the same box again will likely fail the same way; go_to right next to the remaining cells first, clear what is in the way, or build somewhere more open.`
+                                  : `Placed nothing this time; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`) +
+                                  (present.size ? ` (${present.size} cells were already done.)` : '')),
                     summary,
                 );
+            }
             return summary;
         },
         { ...body, required: ['block', 'x1', 'y1', 'z1', 'x2', 'y2', 'z2', 'shape'] },

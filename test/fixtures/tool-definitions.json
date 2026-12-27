@@ -134,7 +134,7 @@
     {
       "name": "look",
       "label": "look",
-      "description": "Turn your view; yaw and pitch are degrees.",
+      "description": "Turn your head; yaw and pitch are degrees. This does not change what you perceive: observations already cover everything in line of sight all around you, whichever way you face. Other tools aim on their own.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -894,7 +894,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -922,6 +922,9 @@
             "maximum": 64
           },
           "until_dead": {
+            "type": "boolean"
+          },
+          "teammate": {
             "type": "boolean"
           },
           "timeout_ms": {
@@ -1473,7 +1476,7 @@
     {
       "name": "look",
       "label": "look",
-      "description": "Turn your view; yaw and pitch are degrees.",
+      "description": "Turn your head; yaw and pitch are degrees. This does not change what you perceive: observations already cover everything in line of sight all around you, whichever way you face. Other tools aim on their own.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2233,7 +2236,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2261,6 +2264,9 @@
             "maximum": 64
           },
           "until_dead": {
+            "type": "boolean"
+          },
+          "teammate": {
             "type": "boolean"
           },
           "timeout_ms": {
@@ -2812,7 +2818,7 @@
     {
       "name": "look",
       "label": "look",
-      "description": "Turn your view; yaw and pitch are degrees.",
+      "description": "Turn your head; yaw and pitch are degrees. This does not change what you perceive: observations already cover everything in line of sight all around you, whichever way you face. Other tools aim on their own.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3572,7 +3578,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3600,6 +3606,9 @@
             "maximum": 64
           },
           "until_dead": {
+            "type": "boolean"
+          },
+          "teammate": {
             "type": "boolean"
           },
           "timeout_ms": {

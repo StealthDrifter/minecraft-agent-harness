@@ -335,12 +335,14 @@ export async function startAgent(settings, options = {}) {
             bot.on('whisper', (from, text) => receive(from, text, 'direct'));
         } else {
             bot.on('chat', (from, text) => {
-                const match = /^\s*@([A-Za-z0-9_]+|all)\s*(?:[:,]\s*)?(.+)$/i.exec(String(text ?? ''));
+                // "@all do X", "@Ada do X", or several names up front: "@Ada @Bram, do X" / "@Ada, @Bram: do X".
+                const match = /^\s*((?:@[A-Za-z0-9_]+\b[\s,]*)+?)\s*(?:[:,]\s*)?([^@\s].*)$/is.exec(String(text ?? ''));
                 if (!match) return;
-                const recipient = match[1];
+                const named = match[1].match(/@[A-Za-z0-9_]+/g).map(n => n.slice(1).toLowerCase());
                 const command = match[2].trim();
-                if (!command || (recipient.toLowerCase() !== 'all' && recipient.toLowerCase() !== name.toLowerCase()))
-                    return;
+                const forAll = named.includes('all');
+                if (!command || (!forAll && !named.includes(name.toLowerCase()))) return;
+                const recipient = forAll ? 'all' : name;
                 const sequence = ++commandSeq;
                 record('human_command', { from, recipient, text: command, sequence });
                 operatorOrders.push({ from, text: command.slice(0, 300), at: Date.now() });
@@ -350,7 +352,7 @@ export async function startAgent(settings, options = {}) {
                         source: from,
                         kind: 'human_command',
                         text: command,
-                        recipient: recipient.toLowerCase() === 'all' ? 'all' : name,
+                        recipient,
                         sequence,
                     },
                     { key: `human_command:${sequence}`, urgent: true },
