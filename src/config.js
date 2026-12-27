@@ -142,6 +142,7 @@ export function resolveConfig(
         soul,
         team: bool(raw.team ?? false),
         publicStatusUpdates: bool(raw.publicStatusUpdates ?? false),
+        selfDefense: bool(raw.selfDefense ?? true),
         anomalies: Array.isArray(raw.anomalies) ? raw.anomalies : [],
         peers: Array.isArray(raw.peers) ? raw.peers.filter(n => /^[A-Za-z0-9_]{1,16}$/.test(n) && n !== raw.name) : [],
         model: {
@@ -206,6 +207,7 @@ export function toSettings(config) {
             anomalies: config.anomalies,
             team: config.team,
             publicStatusUpdates: config.publicStatusUpdates,
+            selfDefense: config.selfDefense,
             pi: {
                 stateRoot: path.join(config.stateDir, config.name),
                 sharedRoot: shared,

@@ -145,11 +145,24 @@ export function createBuilding(ctx) {
             const { supports, candidates } = standCandidates(active, cell);
             if (!supports) {
                 const ms = missingSupport(active, cell);
+                let groundY = null;
+                for (let y = cell.y - 1; y >= cell.y - 32; y--) {
+                    const b = at(active, cell.x, y, cell.z);
+                    if (!b) break;
+                    if (solidSupport(b) && !/leaves/.test(b.name)) {
+                        groundY = y;
+                        break;
+                    }
+                }
+                const floats =
+                    groundY != null && cell.y - groundY > 2
+                        ? ` It is ${cell.y - groundY - 1} blocks up in the air: the ground below it is at y=${groundY}, so y=${groundY + 1} would sit on the ground.`
+                        : '';
                 throw fail(
                     'no_support',
-                    `No solid block touches ${k}, so it needs a support block placed first: ${fmt(a.block, ms.placeFirst)}.`,
+                    `No solid block touches ${k}, so it needs a support block placed first: ${fmt(a.block, ms.placeFirst)}.${floats}`,
                     fmt(a.block, ms.placeFirst),
-                    { missingSupport: ms },
+                    { missingSupport: ms, ...(groundY != null ? { groundY } : {}) },
                 );
             }
             const overDrop = ![1, 2, 3].some(dy => solidSupport(at(active, cell.x, cell.y - dy, cell.z)));

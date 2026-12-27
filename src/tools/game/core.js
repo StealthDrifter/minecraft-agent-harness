@@ -59,6 +59,8 @@ export function createCore(ctx) {
                               }
                             : value;
                     };
+                    // Lets a running reflex (self-defense) give way to the agent's own choice of action.
+                    if (body && _id !== 'reflex') bot.emit?.('pi_action_requested', toolName);
                     const hits = [];
                     const onHit = ev => hits.push(ev);
                     if (body) bot.on?.('pi_hit', onHit);

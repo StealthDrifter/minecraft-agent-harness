@@ -287,7 +287,12 @@ function installActionBoundary(bot) {
 }
 
 export function untilAbort(promise, signal) {
-    if (signal.aborted) return Promise.reject(signal.reason ?? abortError('Action cancelled'));
+    if (signal.aborted) {
+        // The work may already have started (a dig the caller began before noticing); its later
+        // rejection, e.g. "Digging aborted" when the body stops, must not go unhandled.
+        Promise.resolve(promise).catch(() => {});
+        return Promise.reject(signal.reason ?? abortError('Action cancelled'));
+    }
     return new Promise((resolve, reject) => {
         const onAbort = () => reject(signal.reason ?? abortError('Action cancelled'));
         signal.addEventListener('abort', onAbort, { once: true });

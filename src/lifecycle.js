@@ -20,6 +20,22 @@ export function validateAgentConfig(settings, now = Date.now()) {
 export function isRefusedLateMutation(error) {
     return error?.name === 'AbortError' && error?.code === 'LATE_MUTATION_REFUSED';
 }
+// Where an error came from, for crash reports: the top stack frames as file:line (no paths outside
+// the file name) and a short message with long token-like strings masked.
+export function errorTrace(error) {
+    const frames = String(error?.stack ?? '')
+        .split('\n')
+        .slice(1)
+        .map(l => l.match(/([^/\\( ]+\.[cm]?js):(\d+)/))
+        .filter(Boolean)
+        .slice(0, 6)
+        .map(m => `${m[1]}:${m[2]}`);
+    const message = String(error?.message ?? '')
+        .replace(/[A-Za-z0-9_-]{24,}/g, '…')
+        .slice(0, 160);
+    return { ...(message ? { message } : {}), ...(frames.length ? { where: frames } : {}) };
+}
+
 export function safeError(error) {
     const identifier = value => (typeof value === 'string' && /^[A-Za-z0-9_]{1,64}$/.test(value) ? value : undefined);
     return {

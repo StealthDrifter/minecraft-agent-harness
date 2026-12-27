@@ -22,6 +22,53 @@ export function createMovement(ctx) {
         withDeadline,
     } = ctx;
     add('stop_action', 'Cancel the current body action. Does not interrupt messaging.', {}, () => runner.stop());
+    // Step to an open neighbouring cell (ground below, two free blocks), preferring ones toward the
+    // target, by walking straight at it for under a second. Returns whether you moved.
+    async function shuffleAside(active, target, signal) {
+        const p = active.entity?.position;
+        if (!p || typeof active.setControlState !== 'function') return false;
+        const fx = Math.floor(p.x),
+            fy = Math.floor(p.y),
+            fz = Math.floor(p.z);
+        const open = (x, y, z) => passable(at(active, x, y, z)) && passable(at(active, x, y + 1, z));
+        const cells = [];
+        for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+            [1, 1],
+            [1, -1],
+            [-1, 1],
+            [-1, -1],
+        ])
+            for (const dy of [0, -1])
+                if (open(fx + dx, fy + dy, fz + dz) && !passable(at(active, fx + dx, fy + dy - 1, fz + dz))) {
+                    const toward = Math.hypot(fx + dx - target.x, fz + dz - target.z);
+                    cells.push({ x: fx + dx, y: fy + dy, z: fz + dz, score: toward + Math.random() * 3 });
+                    break;
+                }
+        if (!cells.length) return false;
+        cells.sort((m, n) => m.score - n.score);
+        const c = cells[Math.floor(Math.random() * Math.min(3, cells.length))];
+        try {
+            await active.lookAt(new p.constructor(c.x + 0.5, p.y + (active.entity.eyeHeight ?? 1.62), c.z + 0.5), true);
+            active.setControlState('forward', true);
+            const until = Date.now() + 900;
+            while (Date.now() < until && !signal?.aborted) {
+                const q = active.entity.position;
+                if (Math.floor(q.x) === c.x && Math.floor(q.z) === c.z) break;
+                await new Promise(r => setTimeout(r, 50));
+            }
+        } catch {
+            return false;
+        } finally {
+            try {
+                active.setControlState('forward', false);
+            } catch {}
+        }
+        return active.entity.position.distanceTo(p) > 0.4;
+    }
     add(
         'go_to',
         'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.',
@@ -30,17 +77,24 @@ export function createMovement(ctx) {
             const tolerance = a.distance ?? 2;
             // Stranded on a tree top (spawned there, or left there after chopping): get down first.
             if (a.y < active.entity.position.y - 2) await leaveCanopy(active, signal);
-            const watch = stallWatch(active),
-                prog = progressWatch(active, a),
-                t0 = Date.now();
-            let reached;
-            try {
-                reached = await requireFunction(skills, 'goToPosition')(active, a.x, a.y, a.z, tolerance);
-            } finally {
-                watch.stop();
-                prog.stop();
+            const t0 = Date.now();
+            let watch, prog, reached;
+            // A stall (jumping at a step it cannot climb, or a pathfinder that stops moving) gets one
+            // retry after stepping to a free neighbouring spot, as a player would shuffle sideways.
+            for (let attempt = 0; attempt < 2; attempt++) {
+                watch = stallWatch(active);
+                prog = progressWatch(active, a, attempt ? { idleMs: 8000, noGainMs: 30000 } : undefined);
+                try {
+                    reached = await requireFunction(skills, 'goToPosition')(active, a.x, a.y, a.z, tolerance);
+                } finally {
+                    watch.stop();
+                    prog.stop();
+                }
+                if (watch.stalled || prog.stalled) reached = false;
+                if (reached || attempt || signal?.aborted || !(watch.stalled || prog.stalled)) break;
+                if (!(await shuffleAside(active, a, signal))) break;
+                active.output = '';
             }
-            if (watch.stalled || prog.stalled) reached = false;
             const p = active.entity?.position;
             const round = v => Math.round(v * 100) / 100;
             const facts = {

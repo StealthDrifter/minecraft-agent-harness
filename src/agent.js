@@ -38,7 +38,7 @@ import { paceBot } from './body/tickpace.js';
 import { installDamageWake } from './body/damage.js';
 import { buildSystemPrompt } from './prompt.js';
 import { setSettings } from './skills/settings.js';
-import { validateAgentConfig, safeError, runtimeStatus, isRefusedLateMutation } from './lifecycle.js';
+import { validateAgentConfig, safeError, errorTrace, runtimeStatus, isRefusedLateMutation } from './lifecycle.js';
 import { createPlanTool, currentStep } from './tools/plan-tool.js';
 import { createBuiltRegistry } from './body/built-registry.js';
 import { EXIT, kickText, isFatalKick, connectionMessage, activityLine } from './startup.js';
@@ -213,7 +213,7 @@ export async function startAgent(settings, options = {}) {
     process.once('SIGINT', () => void finish('operator_stop'));
     process.once('SIGTERM', () => void finish('operator_stop'));
     process.once('uncaughtException', error => {
-        record('uncaught_error', safeError(error));
+        record('uncaught_error', { ...safeError(error), ...errorTrace(error) });
         void finish('uncaught_error');
     });
     process.on('unhandledRejection', error => {
@@ -221,7 +221,7 @@ export async function startAgent(settings, options = {}) {
             record('late_mutation_refused', safeError(error));
             return;
         }
-        record('unhandled_error', safeError(error));
+        record('unhandled_error', { ...safeError(error), ...errorTrace(error) });
         void finish('unhandled_error');
     });
     const respawn = options.respawn !== false;
@@ -378,6 +378,7 @@ export async function startAgent(settings, options = {}) {
         let lowOxygen = false;
         installDamageWake(bot, () => runner, actionRunner);
         const hurtLog = [];
+        let defendReflex = () => {};
         bot.on('death', () => {
             for (const ev of hurtLog) ev.shown = true;
         });
@@ -434,6 +435,8 @@ export async function startAgent(settings, options = {}) {
                 else if (source.id !== bot.pi_attackTargetId) bot.pi_attackStop = `hit_by_other: ${who}`;
             } else if (interruptsOnHit(act, Boolean(source)))
                 actionRunner.interrupt(`Interrupted: you were hit by ${who}`);
+            if (profile.selfDefense !== false && source && ev.kind === 'hostile' && (ev.offset?.distance ?? 99) <= 4.5)
+                defendReflex(source.id, ev.by);
             bot.emit('pi_hit', {
                 by: ev.by,
                 id: ev.id,
@@ -612,6 +615,39 @@ export async function startAgent(settings, options = {}) {
             !team && options.toolsModule
                 ? await loadToolsModule(options.toolsModule, { bot, name, team, options: options.toolOptions ?? {} })
                 : [];
+        // Self-defense reflex: a hostile mob hitting you in melee range while you are not doing
+        // anything gets swung at for up to 10 s (holding your ground), the way a player's hands react
+        // before they have thought it through. Any action you choose takes over at once.
+        // Off with "selfDefense": false.
+        let reflexBusy = false;
+        defendReflex = (id, by) => {
+            if (reflexBusy) return;
+            reflexBusy = true;
+            setTimeout(async () => {
+                const attack = gameTools.find(t => t.name === 'attack');
+                const stop = new AbortController();
+                const yieldTo = () => stop.abort(new Error('reflex yielded'));
+                bot.once('pi_action_requested', yieldTo);
+                try {
+                    if (!attack || actionRunner.status.active || !(bot.health > 0) || !bot.entities?.[id]) return;
+                    const out = await attack.execute('reflex', { id, chase: false, seconds: 10 }, stop.signal);
+                    const r = out?.details?.result ?? out?.details ?? {};
+                    record('reflex', { by, id, result: r });
+                    runner?.enqueue(
+                        {
+                            kind: 'reflex',
+                            text: `Your reflexes made you swing back at ${by} ${id}: ${r.landed ?? 0} hits landed${r.targetDied ? ', it died' : ''}; health now ${Math.round(bot.health)}/20.`,
+                        },
+                        { key: 'reflex', urgent: false },
+                    );
+                } catch {
+                    // Yielded to the agent's own action, or the fight ended early; nothing to report.
+                } finally {
+                    bot.off('pi_action_requested', yieldTo);
+                    reflexBusy = false;
+                }
+            }, 300);
+        };
         const gameTools = createGameTools({
             extraTools,
             built,
