@@ -163,7 +163,7 @@ export function createGathering(ctx) {
                         : null;
                     let outcome;
                     try {
-                        outcome = await mineOne(active, target, Movements, goals, blockStop.signal);
+                        outcome = await mineOne(active, target, Movements, goals, blockStop.signal, stopAt + 15000);
                     } catch (error) {
                         if (signal?.aborted || !blockStop.signal.aborted) throw error;
                         break;
@@ -357,12 +357,15 @@ export function createGathering(ctx) {
             .map(p => active.blockAt(p))
             .filter(Boolean);
     }
-    async function mineOne(active, block, Movements, goals, signal) {
+    async function mineOne(active, block, Movements, goals, signal, until = Infinity) {
         const pos = block.position;
         const inReach = b =>
             active.entity.position.distanceTo(pos) <= 5 &&
             requireFunction(perception, 'isBlockVisible')(active, b, 4.5);
         const hidden = !requireFunction(perception, 'isBlockVisible')(active, block, 64);
+        // Walking is capped by the time gather has left, so one far block cannot run past its deadline.
+        const walkMs = Math.min(20000, until - Date.now());
+        if (!inReach(block) && walkMs < 3000) return { code: 'timeout', reason: 'out of time for this gather' };
         if (!inReach(block)) {
             try {
                 active.pathfinder.setMovements(new Movements(active));
@@ -373,7 +376,7 @@ export function createGathering(ctx) {
                             ? new goals.GoalNear(pos.x, pos.y, pos.z, 3)
                             : new goals.GoalLookAtBlock(pos, active.world, { reach: 4 }),
                     ),
-                    20000,
+                    walkMs,
                 );
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -384,8 +387,9 @@ export function createGathering(ctx) {
                     };
             }
         }
-        // A buried block: dig out the natural blocks between your eyes and it, as a player would.
-        if (hidden) await digToward(active, pos, signal);
+        // A buried block, or one in view but blocked from where you ended up: dig out the natural blocks
+        // between your eyes and it, as a player would.
+        if (hidden || !inReach(active.blockAt(pos) ?? block)) await digToward(active, pos, signal);
         const fresh = active.blockAt(pos);
         if (!fresh || fresh.name !== block.name)
             return { code: 'action_failed', reason: `changed to ${fresh?.name ?? 'unloaded'} before mining` };

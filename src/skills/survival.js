@@ -179,8 +179,22 @@ export async function interactEntity(bot, id) {
     assertSurvival(bot);
     if (!Number.isSafeInteger(id)) throw new Error('Entity id must be an integer from !entities.');
     const entity = bot.entities[id];
-    if (!isEntityVisible(bot, entity, 3))
-        throw new Error('Entity must be visible and within 3 blocks. Walk closer first.');
+    if (!entity) throw new Error(`No entity ${id} here (gone, picked up or despawned).`);
+    if (entity.name === 'item' || entity.name === 'experience_orb') {
+        const p = entity.position;
+        const what = entity.getDroppedItem?.()?.name ?? (entity.name === 'item' ? 'item' : 'experience orb');
+        const d = bot.entity?.position && p ? Math.round(bot.entity.position.distanceTo(p) * 10) / 10 : null;
+        throw new Error(
+            `Entity ${id} is a dropped ${what}${p ? ` lying at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}` : ''}${d != null ? `, ${d} blocks away` : ''}. Dropped items cannot be right-clicked; you pick them up by walking onto them (go_to that spot).`,
+        );
+    }
+    if (!isEntityVisible(bot, entity, 3)) {
+        const p = entity.position;
+        const d = bot.entity?.position && p ? Math.round(bot.entity.position.distanceTo(p) * 10) / 10 : null;
+        throw new Error(
+            `Entity ${id} (${entity.username ?? entity.displayName ?? entity.name ?? 'entity'}) is not in view within 3 blocks${d != null ? `: it is ${d} blocks away at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}` : ''}. Walk closer first.`,
+        );
+    }
     if (bot.interrupt_code) return;
     await bot.activateEntity(entity);
     skills.log(bot, `Interacted with entity ${id}.`);

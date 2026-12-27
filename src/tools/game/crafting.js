@@ -242,6 +242,7 @@ export function createCrafting(ctx) {
             requested: want,
             crafted,
             repetitions,
+            youNowCarry: invCount(active, itemName),
             ...(steps.length ? { steps } : {}),
             ...(tableResult ? { craftingTable: tableResult } : {}),
         };
