@@ -123,7 +123,7 @@ export function createHelpers(ctx) {
                         e.name === 'item' &&
                         !tried.has(e.id) &&
                         e.position?.distanceTo(pos) < radius &&
-                        e.position.y > me.y - SAFE_DROP - 0.5,
+                        e.position.y > me.y - SAFE_DROP - 3.5,
                 )
                 .sort((p, q) => p.position.distanceTo(me) - q.position.distanceTo(me))[0];
             if (!drop) return;

@@ -20,7 +20,7 @@ export function createGathering(ctx) {
     } = ctx;
     add(
         'gather',
-        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you; may dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
+        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
             ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.',
         { block: name, count, near: object(coords) },
         async (a, { bot: active, signal, deadline }) => {
@@ -94,13 +94,18 @@ export function createGathering(ctx) {
                 while (mined < a.count && misses < 5 && Date.now() < stopAt) {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const now = Date.now();
-                    const target = requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
-                        b =>
-                            b.diggable !== false &&
-                            !ctx.built?.has(b.position) &&
-                            (!near || dNear(b.position) <= NEAR_R) &&
-                            !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now),
+                    const usable = b =>
+                        b &&
+                        b.diggable !== false &&
+                        !ctx.built?.has(b.position) &&
+                        (!near || dNear(b.position) <= NEAR_R) &&
+                        !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now);
+                    let target = requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
+                        usable,
                     );
+                    // Nothing in sight: try blocks hidden close by (stone under the dirt, ore behind a wall);
+                    // the pathfinder digs through natural terrain to get a view of them.
+                    if (!target) target = hiddenNearby(active, types).find(usable);
                     if (!target) break;
                     const blockStop = new AbortController();
                     const forward = () => blockStop.abort(signal.reason);
@@ -213,27 +218,64 @@ export function createGathering(ctx) {
         },
         { ...body, required: ['block', 'count'] },
     );
+    async function digToward(active, pos, signal) {
+        const centre = pos.offset(0.5, 0.5, 0.5);
+        for (let i = 0; i < 6; i++) {
+            if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+            const eye = active.entity.position.offset(0, active.entity.eyeHeight ?? 1.62, 0);
+            const d = eye.distanceTo(centre);
+            if (d > 4.5 || typeof active.world?.raycast !== 'function') return;
+            const hit = active.world.raycast(eye, centre.minus(eye).normalize(), d + 0.5);
+            if (!hit || hit.position.equals(pos)) return;
+            if (!NATURAL_TERRAIN.test(hit.name) || ctx.built?.has(hit.position)) return;
+            const b = active.blockAt(hit.position);
+            if (!b || b.diggable === false) return;
+            const tool = active.pathfinder?.bestHarvestTool?.(b);
+            if (tool) await active.equip(tool, 'hand');
+            await untilAbort(active.dig(b, true), signal);
+        }
+    }
+    function hiddenNearby(active, types) {
+        const ids = types.map(t => active.registry?.blocksByName?.[t]?.id).filter(id => id != null);
+        if (!ids.length || typeof active.findBlocks !== 'function') return [];
+        // Never more than 4 below your feet: chasing the next-nearest hidden block downwards digs a
+        // shaft into the depths you cannot climb out of.
+        const feet = Math.floor(active.entity.position.y);
+        return active
+            .findBlocks({ matching: ids, maxDistance: 12, count: 48 })
+            .filter(p => p.y >= feet - 4)
+            .map(p => active.blockAt(p))
+            .filter(Boolean);
+    }
     async function mineOne(active, block, Movements, goals, signal) {
         const pos = block.position;
         const inReach = b =>
             active.entity.position.distanceTo(pos) <= 5 &&
             requireFunction(perception, 'isBlockVisible')(active, b, 4.5);
+        const hidden = !requireFunction(perception, 'isBlockVisible')(active, block, 64);
         if (!inReach(block)) {
             try {
                 active.pathfinder.setMovements(new Movements(active));
                 await withDeadline(
                     active,
-                    active.pathfinder.goto(new goals.GoalLookAtBlock(pos, active.world, { reach: 4 })),
+                    active.pathfinder.goto(
+                        hidden
+                            ? new goals.GoalNear(pos.x, pos.y, pos.z, 3)
+                            : new goals.GoalLookAtBlock(pos, active.world, { reach: 4 }),
+                    ),
                     20000,
                 );
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
-                return {
-                    code: 'no_path',
-                    reason: `no walkable spot with a view of it (${String(error?.message ?? error).slice(0, 60)})`,
-                };
+                if (!hidden)
+                    return {
+                        code: 'no_path',
+                        reason: `no walkable spot with a view of it (${String(error?.message ?? error).slice(0, 60)})`,
+                    };
             }
         }
+        // A buried block: dig out the natural blocks between your eyes and it, as a player would.
+        if (hidden) await digToward(active, pos, signal);
         const fresh = active.blockAt(pos);
         if (!fresh || fresh.name !== block.name)
             return { code: 'action_failed', reason: `changed to ${fresh?.name ?? 'unloaded'} before mining` };

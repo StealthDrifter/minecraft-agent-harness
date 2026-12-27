@@ -932,6 +932,26 @@ test('send_dm to all reaches every teammate once', async () => {
     ]);
 });
 
+test('send_dm holds a second message to the same teammate for a short while', async () => {
+    const calls = [];
+    const { run } = setup({
+        peers: ['Peer', 'Other'],
+        mailbox: {
+            sendDM: (...args) => {
+                calls.push(args);
+                return calls.length;
+            },
+        },
+    });
+    assert.equal((await run('send_dm', { to: 'Peer', text: 'one' })).details.sent, true);
+    const again = await run('send_dm', { to: 'Peer', text: 'two' });
+    assert.equal(again.details.sent, false);
+    assert.match(again.details.reason, /get on with your work/);
+    const all = await run('send_dm', { to: 'all', text: 'three' });
+    assert.deepEqual(all.details.recipients, ['Other']);
+    assert.deepEqual(calls.map(c => c[1]), ['one', 'three']);
+});
+
 test('actual native inventory server held-slot echo is allowed once, only in its synchronous authoritative event', async () => {
     const { b, packets, require } = await nativeFixture();
     require('mineflayer/lib/plugins/inventory.js')(b, { hideErrors: true });

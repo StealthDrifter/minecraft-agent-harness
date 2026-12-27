@@ -164,7 +164,7 @@
     {
       "name": "gather",
       "label": "gather",
-      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you; may dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
+      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1503,7 +1503,7 @@
     {
       "name": "gather",
       "label": "gather",
-      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you; may dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
+      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2842,7 +2842,7 @@
     {
       "name": "gather",
       "label": "gather",
-      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you; may dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
+      "description": "Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got. Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.",
       "parameters": {
         "type": "object",
         "properties": {

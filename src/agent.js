@@ -472,6 +472,7 @@ export async function startAgent(settings, options = {}) {
             return result;
         };
         bot.on('blockPlaced', (_old, block) => {
+            if (!block || /^(air|cave_air|void_air)$/.test(block.name)) return;
             record('place', { block: block.name, position: block.position });
             built.add(block.position, block.name);
         });

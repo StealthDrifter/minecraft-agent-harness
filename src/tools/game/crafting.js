@@ -124,19 +124,26 @@ export function createCrafting(ctx) {
                 if (!recipes.length) {
                     let needs = '';
                     try {
-                        const r = active.recipesAll?.(id, null, true)?.[0];
+                        const haveOf = n =>
+                            active.inventory
+                                .items()
+                                .filter(i => i.name === n)
+                                .reduce((s, i) => s + i.count, 0);
+                        const nameOf = d => active.registry.items?.[d.id]?.name ?? 'item';
+                        // Describe the recipe variant closest to what you carry (oak planks, not cherry).
+                        const variants = active.recipesAll?.(id, null, true) ?? [];
+                        const score = v =>
+                            (v?.delta ?? [])
+                                .filter(d => d.count < 0)
+                                .reduce((n, d) => n + Math.min(haveOf(nameOf(d)), -d.count), 0);
+                        const r = [...variants].sort((p, q) => score(q) - score(p))[0];
                         const parts = (r?.delta ?? [])
                             .filter(d => d.count < 0)
-                            .map(d => {
-                                const n = active.registry.items?.[d.id]?.name ?? 'item';
-                                const have = active.inventory
-                                    .items()
-                                    .filter(i => i.name === n)
-                                    .reduce((s, i) => s + i.count, 0);
-                                return `${-d.count} ${n} (you have ${have})`;
-                            });
+                            .map(d => `${-d.count} ${nameOf(d)} (you have ${haveOf(nameOf(d))})`);
                         if (parts.length)
                             needs = ` One craft takes ${parts.join(', ')} and gives ${r.result?.count ?? 1}.`;
+                        if (steps.some(x => x.startsWith('crafted a crafting_table')))
+                            needs += ' 4 of your planks went into the crafting table it had to make first.';
                     } catch {}
                     const why = `Not enough ingredients for ${itemName}.${needs}`;
                     if (crafted) {

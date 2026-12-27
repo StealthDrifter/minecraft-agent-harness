@@ -3,6 +3,11 @@ import { integer, peer, text } from './schema.js';
 
 export function createCommunication(ctx) {
     const { add, bot, mailbox, peers, plan, whisperPlayers, publicStatusUpdates } = ctx;
+    // Small models can fall into message loops ("let me know when you are ready" back and forth)
+    // instead of working; one message per teammate per 25 s keeps talk from crowding out the work.
+    const DM_GAP_MS = 25000;
+    const lastSent = new Map();
+    const cooling = who => DM_GAP_MS - (Date.now() - (lastSent.get(who) ?? -Infinity));
     if (mailbox) {
         add('message_status', 'Your unread DM counts and public-chat counts; does not mark read.', {}, () =>
             mailbox.summary(),
@@ -17,9 +22,23 @@ export function createCommunication(ctx) {
                 const lower = a.to.toLowerCase();
                 if (!whisperPlayers && lower === 'all') {
                     if (!a.text.trim()) throw new Error('Message must not be blank.');
-                    const recipients = peers.filter(p => p.toLowerCase() !== bot.username.toLowerCase());
-                    if (!recipients.length) throw new Error('You have no teammates to message.');
-                    return { sent: true, recipients, ids: recipients.map(r => mailbox.sendDM(r, a.text)) };
+                    const everyone = peers.filter(p => p.toLowerCase() !== bot.username.toLowerCase());
+                    if (!everyone.length) throw new Error('You have no teammates to message.');
+                    const recipients = everyone.filter(r => !whisperPlayers && cooling(r) <= 0);
+                    if (!recipients.length)
+                        return {
+                            sent: false,
+                            reason: `you messaged everyone less than ${DM_GAP_MS / 1000}s ago; they see it at their next decision, so get on with your work`,
+                        };
+                    for (const r of recipients) lastSent.set(r, Date.now());
+                    return {
+                        sent: true,
+                        recipients,
+                        ids: recipients.map(r => mailbox.sendDM(r, a.text)),
+                        ...(recipients.length < everyone.length
+                            ? { skipped: everyone.filter(r => !recipients.includes(r)), reason: 'messaged them moments ago' }
+                            : {}),
+                    };
                 }
                 const player = whisperPlayers
                     ? Object.keys(bot.players ?? {}).find(p => p.toLowerCase() === lower)
@@ -32,6 +51,13 @@ export function createCommunication(ctx) {
                             : 'Choose another registered bot by exact name.',
                     );
                 if (!a.text.trim()) throw new Error('Message must not be blank.');
+                if (!player && cooling(recipient) > 0)
+                    return {
+                        sent: false,
+                        reason: `you messaged ${recipient} ${Math.round((DM_GAP_MS - cooling(recipient)) / 1000)}s ago; they see it at their next decision, so get on with your work and message again later if needed`,
+                        retryAfterMs: Math.round(cooling(recipient)),
+                    };
+                if (!player) lastSent.set(recipient, Date.now());
                 if (player && recipient === player) {
                     if (/[\r\n]/.test(a.text)) throw new Error('Whispers must be one line.');
                     bot.whisper(player, a.text);
