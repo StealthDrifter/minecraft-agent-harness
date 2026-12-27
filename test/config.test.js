@@ -33,3 +33,19 @@ test('unknown sandbox kinds are rejected', () => {
         /sandbox must be one of none, local, docker, e2b/,
     );
 });
+
+test('optionalTools defaults to none, accepts a list or comma string, and rejects unknown names', () => {
+    const opts = { env: {}, probeDocker: () => false };
+    assert.deepEqual(resolveConfig([{ objective: 'x' }], opts).optionalTools, []);
+    assert.deepEqual(resolveConfig([{ objective: 'x', optionalTools: ['place_box'] }], opts).optionalTools, [
+        'place_box',
+    ]);
+    assert.deepEqual(resolveConfig([{ objective: 'x', optionalTools: 'place_box, shelter' }], opts).optionalTools, [
+        'place_box',
+        'shelter',
+    ]);
+    assert.throws(
+        () => resolveConfig([{ objective: 'x', optionalTools: ['fly'] }], opts),
+        /optionalTools: unknown fly/,
+    );
+});

@@ -670,6 +670,7 @@ export async function startAgent(settings, options = {}) {
             perStepFrames: withImages,
             whisperPlayers: !team,
             publicStatusUpdates: team && profile.publicStatusUpdates,
+            optionalTools: options.optionalTools ?? [],
         }).filter(t => !team || !['read_chat', 'read_plan', 'append_plan'].includes(t.name));
         let workspaceTools = team
             ? []

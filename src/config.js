@@ -2,6 +2,7 @@ import { validateAnomalies } from './body/anomalies.js';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { dockerAvailable } from './sandbox/docker.js';
+import { OPTIONAL_TOOLS } from './tools/game/optional.js';
 
 export const DEFAULTS = Object.freeze({
     host: 'localhost',
@@ -56,6 +57,15 @@ export function defaultSandbox(env, probeDocker = dockerAvailable) {
 }
 
 const bool = v => (typeof v === 'boolean' ? v : /^(1|true|yes|on)$/i.test(String(v)));
+const optionalTools = v => {
+    if (v == null || v === '') return [];
+    const list = Array.isArray(v) ? v : String(v).split(',');
+    const names = list.map(n => String(n).trim()).filter(Boolean);
+    const unknown = names.filter(n => !OPTIONAL_TOOLS.includes(n));
+    if (unknown.length)
+        throw new Error(`optionalTools: unknown ${unknown.join(', ')} (choose from ${OPTIONAL_TOOLS.join(', ')})`);
+    return names;
+};
 
 export function readConfigFile(file) {
     if (!file) return {};
@@ -167,6 +177,7 @@ export function resolveConfig(
         vision: bool(raw.vision),
         respawn: bool(raw.respawn),
         allowFlight: bool(raw.allowFlight),
+        optionalTools: optionalTools(raw.optionalTools),
         quiet: bool(raw.quiet ?? false),
         reconnect: raw.reconnect === undefined ? true : bool(raw.reconnect),
         sandbox: {
@@ -229,6 +240,7 @@ export function toAgentOptions(config) {
         tickRate: config.tickRate,
         respawn: config.respawn,
         allowFlight: config.allowFlight,
+        optionalTools: config.optionalTools,
         sandbox: config.sandbox,
         sharedMachineSocket: config.sharedMachineSocket,
         sharedMachinePath: config.sharedMachinePath,

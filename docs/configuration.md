@@ -34,6 +34,7 @@ connect; the bundled protocol patches target 1.21.6.
 | `--duration`     | `AGENT_DURATION_MINUTES` | `durationMinutes`   | unlimited      | the agent stops itself after this many minutes                                     |
 | `--no-respawn`   | `AGENT_RESPAWN=false`    | `respawn`           | respawn on     | with respawn off, death retires the agent for good                                 |
 | `--allow-flight` | `AGENT_ALLOW_FLIGHT`     | `allowFlight`       | off            | adds `fly_to` for creative-mode agents                                             |
+|                  |                          | `optionalTools`     | none           | list of bundled tools to offer: `place_box`, `shelter` (see docs/tools.md)         |
 | `--tick-rate`    | `AGENT_TICK_RATE`        | `tickRate`          | `20`           | set this when the server runs `/tick rate N` below 20 so the bot's physics matches |
 | `--state-dir`    | `AGENT_STATE_DIR`        | `stateDir`          | `.agent-state` | sessions, notes, logs                                                              |
 | `--quiet`, `-q`  | `AGENT_QUIET`            | `quiet`             | off            | hide the per-tool activity lines on the console                                    |
@@ -87,11 +88,11 @@ MODEL_API_KEY=... npx minecraft-agent --base-url https://gateway.example.com/v1 
 The part before the slash names the provider; the rest is sent as the model id. The key in `MODEL_API_KEY` is sent as a
 bearer token. In a config file you can also set `apiKeyHeader` (for gateways that expect a header such as `api-key`),
 `serviceTier`, and `requestTimeoutMs`. `thinking: "off"` sends `reasoning.effort: "none"`; set `offEffort` (for example `"low"`) for a gateway that rejects `none`. Some local models, such as Qwen3.5 in LM Studio, only support thinking on or off, so `minimal`, `low`, `medium` and `high` all behave as on. For a hard cap on thinking, set `thinkingBudgetTokens` (LM Studio's `thinking_budget_tokens`); the agent then talks to the endpoint over chat completions instead of the Responses API, and `thinking: "off"` sends a budget of 0. For local endpoints, set `contextWindow` to the context size actually loaded in
- the server and `maxTokens` to the desired output limit. The harness uses `contextWindow` to trigger Pi's automatic
- conversation compaction; if it is larger than the server's real limit, requests can fail before compaction runs. The
- quick-swarm example uses 60,000 context tokens and a 2,048-token output limit; adjust those to match the model loaded
- in LM Studio. The first team prompt is already about 10,000 tokens, so an 8,192-token context cannot fit it even with
- a fresh session.
+the server and `maxTokens` to the desired output limit. The harness uses `contextWindow` to trigger Pi's automatic
+conversation compaction; if it is larger than the server's real limit, requests can fail before compaction runs. The
+quick-swarm example uses 60,000 context tokens and a 2,048-token output limit; adjust those to match the model loaded
+in LM Studio. The first team prompt is already about 10,000 tokens, so an 8,192-token context cannot fit it even with
+a fresh session.
 
 ### Custom providers
 

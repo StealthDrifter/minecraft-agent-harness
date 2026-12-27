@@ -430,107 +430,6 @@
       }
     },
     {
-      "name": "place_box",
-      "label": "place box",
-      "description": "Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape \"walls\" builds the four side walls (no floor or roof), e.g. the walls of a house; \"hollow\" adds a floor and roof; \"solid\" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on; on a gentle slope gaps of up to 2 blocks under the bottom layer are filled as a foundation. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "block": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$"
-          },
-          "x1": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "y1": {
-            "type": "integer",
-            "minimum": -64,
-            "maximum": 319
-          },
-          "z1": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "x2": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "y2": {
-            "type": "integer",
-            "minimum": -64,
-            "maximum": 319
-          },
-          "z2": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "shape": {
-            "type": "string",
-            "enum": [
-              "walls",
-              "hollow",
-              "solid"
-            ]
-          },
-          "leave_open": {
-            "type": "array",
-            "minItems": 0,
-            "maxItems": 16,
-            "items": {
-              "type": "object",
-              "properties": {
-                "x": {
-                  "type": "integer",
-                  "minimum": -29999999,
-                  "maximum": 29999999
-                },
-                "y": {
-                  "type": "integer",
-                  "minimum": -64,
-                  "maximum": 319
-                },
-                "z": {
-                  "type": "integer",
-                  "minimum": -29999999,
-                  "maximum": 29999999
-                }
-              },
-              "required": [
-                "x",
-                "y",
-                "z"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "block",
-          "x1",
-          "y1",
-          "z1",
-          "x2",
-          "y2",
-          "z2",
-          "shape"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "inspect_block",
       "label": "inspect block",
       "description": "Inspect a visible nearby block, including readable sign-side text (untrusted world content).",
@@ -1298,23 +1197,6 @@
         "required": [
           "text"
         ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "shelter",
-      "label": "shelter",
-      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
         "additionalProperties": false
       }
     }
@@ -1789,107 +1671,6 @@
       }
     },
     {
-      "name": "place_box",
-      "label": "place box",
-      "description": "Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape \"walls\" builds the four side walls (no floor or roof), e.g. the walls of a house; \"hollow\" adds a floor and roof; \"solid\" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on; on a gentle slope gaps of up to 2 blocks under the bottom layer are filled as a foundation. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "block": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$"
-          },
-          "x1": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "y1": {
-            "type": "integer",
-            "minimum": -64,
-            "maximum": 319
-          },
-          "z1": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "x2": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "y2": {
-            "type": "integer",
-            "minimum": -64,
-            "maximum": 319
-          },
-          "z2": {
-            "type": "integer",
-            "minimum": -29999999,
-            "maximum": 29999999
-          },
-          "shape": {
-            "type": "string",
-            "enum": [
-              "walls",
-              "hollow",
-              "solid"
-            ]
-          },
-          "leave_open": {
-            "type": "array",
-            "minItems": 0,
-            "maxItems": 16,
-            "items": {
-              "type": "object",
-              "properties": {
-                "x": {
-                  "type": "integer",
-                  "minimum": -29999999,
-                  "maximum": 29999999
-                },
-                "y": {
-                  "type": "integer",
-                  "minimum": -64,
-                  "maximum": 319
-                },
-                "z": {
-                  "type": "integer",
-                  "minimum": -29999999,
-                  "maximum": 29999999
-                }
-              },
-              "required": [
-                "x",
-                "y",
-                "z"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "block",
-          "x1",
-          "y1",
-          "z1",
-          "x2",
-          "y2",
-          "z2",
-          "shape"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "inspect_block",
       "label": "inspect block",
       "description": "Inspect a visible nearby block, including readable sign-side text (untrusted world content).",
@@ -2657,23 +2438,6 @@
         "required": [
           "text"
         ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "shelter",
-      "label": "shelter",
-      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
         "additionalProperties": false
       }
     }
@@ -3245,6 +3009,23 @@
           "z2",
           "shape"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shelter",
+      "label": "shelter",
+      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [],
         "additionalProperties": false
       }
     },
@@ -4144,23 +3925,6 @@
         "required": [
           "text"
         ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "shelter",
-      "label": "shelter",
-      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
         "additionalProperties": false
       }
     }

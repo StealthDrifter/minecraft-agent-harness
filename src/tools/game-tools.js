@@ -12,6 +12,9 @@ import { createCombat } from './game/combat.js';
 import { createCrafting } from './game/crafting.js';
 import { createContainers } from './game/containers.js';
 import { createCommunication } from './game/communication.js';
+import { OPTIONAL_TOOLS } from './game/optional.js';
+
+export { OPTIONAL_TOOLS };
 
 export { failureCode, withFailureCode, withFailureFacts } from './game/failures.js';
 export {
@@ -60,6 +63,7 @@ const TOOL_ORDER = [
     'place',
     'place_line',
     'place_box',
+    'shelter',
     'inspect_block',
     'door',
     'go_through_door',
@@ -122,6 +126,7 @@ export function createGameTools({
     publicStatusUpdates = false,
     extraTools = [],
     built = null,
+    optionalTools = [],
 } = {}) {
     installSkillCompatibility(bot);
     const runner = actionRunner ?? createActionRunner(bot);
@@ -156,6 +161,9 @@ export function createGameTools({
             ...(spec.required ? { required: spec.required } : {}),
         });
     }
+    const enabled = new Set(optionalTools);
+    for (let i = tools.length - 1; i >= 0; i--)
+        if (OPTIONAL_TOOLS.includes(tools[i].name) && !enabled.has(tools[i].name)) tools.splice(i, 1);
     const rank = tool => {
         const index = TOOL_ORDER.indexOf(tool.name);
         return index < 0 ? TOOL_ORDER.length : index;

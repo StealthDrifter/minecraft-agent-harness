@@ -102,6 +102,7 @@ function makeWorld(
         skills: survival,
         observe: async () => ({ state: {}, frame: null }),
         built,
+        optionalTools: ['place_box', 'shelter'],
     });
     return { b, cells, placed, log, dug, run: (n, a) => tools.find(t => t.name === n).execute('id', a), tools };
 }
@@ -517,4 +518,15 @@ test('shelter refuses where the pocket would open into a cave', async () => {
     assert.equal(r.isError, true);
     assert.match(r.content[0].text, /cave or water/);
     assert.deepEqual(w.dug, []);
+});
+
+test('place_box and shelter are only offered when the config opts in', () => {
+    const plain = createGameTools({
+        bot: makeWorld(floor).b,
+        perception,
+        skills: survival,
+        observe: async () => ({ state: {} }),
+    });
+    assert.ok(!plain.some(t => t.name === 'place_box' || t.name === 'shelter'));
+    assert.ok(makeWorld(floor).tools.some(t => t.name === 'place_box'));
 });

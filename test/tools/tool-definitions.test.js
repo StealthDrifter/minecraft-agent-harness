@@ -24,7 +24,13 @@ const variants = {
     creative: { flight: true, options: {} },
     full: {
         flight: true,
-        options: { mailbox: {}, plan: { read: () => ({}), append: () => ({}) }, peers: ['Ada'], whisperPlayers: true },
+        options: {
+            mailbox: {},
+            plan: { read: () => ({}), append: () => ({}) },
+            peers: ['Ada'],
+            whisperPlayers: true,
+            optionalTools: ['place_box', 'shelter'],
+        },
     },
 };
 
