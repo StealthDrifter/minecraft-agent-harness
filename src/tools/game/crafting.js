@@ -41,6 +41,23 @@ export function createCrafting(ctx) {
                     });
                 }
         cells.sort((a, b) => a.d - b.d);
+        // Boxed in (a shaft or a 1-wide tunnel): a player puts the block above their head, against
+        // the shaft wall, and takes it back afterwards.
+        if (!cells.length) {
+            const over = at(active, fx, fy + 2, fz);
+            const walls = [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+            ].some(([dx, dz]) => at(active, fx + dx, fy + 2, fz + dz)?.boundingBox === 'block');
+            if (
+                over &&
+                ['air', 'cave_air'].includes(over.name) &&
+                (walls || at(active, fx, fy + 3, fz)?.boundingBox === 'block')
+            )
+                cells.push({ x: fx, y: fy + 2, z: fz, d: 0 });
+        }
         let last = null;
         for (const c of cells.slice(0, 4)) {
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -54,7 +71,7 @@ export function createCrafting(ctx) {
         }
         throw failWith(
             'no_support',
-            `Could not place a ${blockName} next to you: ${cells.length ? String(last?.message ?? 'placement not confirmed').slice(0, 140) : 'no free floor cell within 2 blocks'}. Stand on open, flat ground and try again.`,
+            `Could not place a ${blockName} next to you: ${cells.length ? String(last?.message ?? 'placement not confirmed').slice(0, 140) : 'no free cell within 2 blocks to put it on, nor above your head'}. Stand on open, flat ground and try again.`,
             {},
         );
     }

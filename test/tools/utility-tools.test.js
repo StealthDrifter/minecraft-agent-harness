@@ -357,3 +357,18 @@ test('craft shortfall names the plain material and its stand-ins when you have n
         /3 cobblestone \(or (cobbled_deepslate, blackstone|blackstone, cobbled_deepslate)\) \(you have 0\), 2 stick \(you have 2\)/,
     );
 });
+
+test('craft boxed in a shaft puts the crafting table above your head and takes it back', async () => {
+    const walls = [];
+    for (let x = -2; x <= 2; x++)
+        for (let z = -2; z <= 2; z++) for (let y = -60; y <= -58; y++) if (x || z) walls.push([x, y, z, 'stone']);
+    const w = makeWorld(walls, { oak_planks: 3, stick: 2, crafting_table: 1 });
+    const r = await w.run('craft', { item: 'wooden_pickaxe', count: 1 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 400));
+    assert.ok(
+        w.log.includes('PLACE crafting_table 0,-58,0') || w.log.some(l => /PLACE crafting_table.*0,-58,0/.test(l)),
+        w.log.join('|'),
+    );
+    assert.equal(w.counts.wooden_pickaxe, 1);
+    assert.equal(w.counts.crafting_table, 1);
+});
