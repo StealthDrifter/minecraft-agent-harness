@@ -80,6 +80,9 @@ const current = existsSync(props)
     : {};
 const forced = {
     'online-mode': 'false',
+    // Bots cannot fly in survival; this only stops the anti-fly check from kicking a bot whose client
+    // stands for a moment on a block the server rejected (a common Mineflayer desync while building).
+    'allow-flight': 'true',
     'server-port': values.port,
     ...(values.world === 'void' && !worldExists
         ? {

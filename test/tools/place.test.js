@@ -472,3 +472,23 @@ test('place_box refuses a box that overlaps blocks a teammate built, naming them
     assert.match(r.content[0].text, /overlaps what Bram built/);
     assert.equal(w.placed.length, 0);
 });
+
+test('place_box lays a foundation under the low side of a gentle slope', async () => {
+    const step = [];
+    for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) if (x === 0) step.push([x, -60, z, 'dirt']);
+    const w = makeWorld([...floor, ...step], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -59,
+        z1: 0,
+        x2: 2,
+        y2: -59,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.foundation, 5); // the walls' cells over the low part (x=1,2) get one block below
+    assert.equal(w.cells.get('2,-60,2'), 'oak_planks');
+    assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
+});

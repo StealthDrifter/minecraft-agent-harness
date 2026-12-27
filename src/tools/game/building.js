@@ -422,7 +422,7 @@ export function createBuilding(ctx) {
     );
     add(
         'place_box',
-        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on; on a gentle slope gaps of up to 2 blocks under the bottom layer are filled as a foundation. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
         {
             block: name,
             x1: coords.x,
@@ -550,6 +550,25 @@ export function createBuilding(ctx) {
                     `${obstructed.length} of the box's ${obstructed.length + cells.length} cells already hold other blocks (${[...new Set(obstructed.map(o => o.block))].slice(0, 4).join(', ')}). Build on a clear site, or break those first.`,
                     { obstructed: obstructed.slice(0, 8) },
                 );
+            // On uneven ground, fill gaps of up to 2 blocks under the bottom layer with the same block,
+            // the way a player lays a foundation on the low side of a slope.
+            const foundation = [];
+            for (const c of cells.filter(c => c.y === y0)) {
+                let g = null;
+                for (let y = y0 - 1; y >= y0 - 3; y--) {
+                    const b = at(active, c.x, y, c.z);
+                    if (!b) break;
+                    if (solidSupport(b) && !/leaves/.test(b.name)) {
+                        g = y;
+                        break;
+                    }
+                }
+                if (g == null || g >= y0 - 1) continue;
+                for (let y = g + 1; y < y0; y++)
+                    if (replaceable.includes(at(active, c.x, y, c.z)?.name)) foundation.push({ x: c.x, y, z: c.z });
+            }
+            cells.unshift(...foundation);
+            const yLow = Math.min(y0, ...foundation.map(f => f.y));
             const end = Number.isFinite(deadline) ? deadline : Date.now() + PLACE_LINE_MS;
             const softEnd = end - Math.min(PLACE_MS / 2, (end - Date.now()) / 3);
             const done = new Set(),
@@ -559,7 +578,7 @@ export function createBuilding(ctx) {
             // Several passes: a cell with no support yet may get one from a neighbour placed later in the pass.
             for (let pass = 0; pass < 4 && !stopped; pass++) {
                 let progress = false;
-                for (let y = y0; y <= y1 && !stopped; y++) {
+                for (let y = yLow; y <= y1 && !stopped; y++) {
                     const layer = cells.filter(c => c.y === y && !done.has(cellKey(c)) && !present.has(cellKey(c)));
                     while (layer.length && !stopped) {
                         if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -655,7 +674,10 @@ export function createBuilding(ctx) {
                         hi = Math.max(...heights);
                     ground = {
                         groundY: lo === hi ? lo : { min: lo, max: hi },
-                        hint: `The bottom layer y1=${y0} floats: the ground under this box is at y=${lo === hi ? lo : `${lo}..${hi}`}. Use y1=${hi + 1} to build on the ground${lo !== hi ? ' (fill the low side first, or pick flatter ground)' : ''}.`,
+                        hint:
+                            hi + 1 === y0
+                                ? `The bottom layer y1=${y0} floats over low ground: the ground under this box is uneven (y=${lo}..${hi}), so the low part has nothing to rest on. Fill it up to y=${hi} first (place or place_box from y=${lo + 1}), or pick flatter ground.`
+                                : `The bottom layer y1=${y0} floats: the ground under this box is at y=${lo === hi ? lo : `${lo}..${hi}`}. Use y1=${hi + 1} to build on the ground${lo !== hi ? ' (fill the low side first, or pick flatter ground)' : ''}.`,
                     };
                 }
             }
@@ -663,6 +685,7 @@ export function createBuilding(ctx) {
                 ...(ground ?? {}),
                 box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
                 cells: cells.length,
+                ...(foundation.length ? { foundation: foundation.length } : {}),
                 ...(obstructed.length
                     ? { obstructedCount: obstructed.length, obstructed: obstructed.slice(0, 6) }
                     : {}),
