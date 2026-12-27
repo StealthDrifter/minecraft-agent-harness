@@ -87,6 +87,7 @@ export function createCore(ctx) {
                                           smelt: SMELT_MS,
                                           deposit: CHEST_MS,
                                           withdraw: CHEST_MS,
+                                          drop_item: 75000,
                                       }[toolName],
                               })
                             : await invoke({ bot, signal });

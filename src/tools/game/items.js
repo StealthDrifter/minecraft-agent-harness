@@ -93,26 +93,39 @@ export function createItems(ctx) {
                         } catch {}
                     };
                     signal?.addEventListener('abort', onAbort, { once: true });
+                    // They may be moving: walk in legs of up to 20s, each aimed at where they are now.
+                    const until = Date.now() + 60000;
+                    let lastErr = null;
                     try {
                         active.pathfinder.setMovements(new Movements(active));
-                        await withDeadline(
-                            active,
-                            active.pathfinder.goto(
-                                new goals.GoalNear(target.position.x, target.position.y, target.position.z, 1),
-                            ),
-                            30000,
-                        );
-                    } catch (error) {
-                        if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
-                        throw failWith(
-                            'no_path',
-                            `Could not walk next to ${a.to} (${String(error?.message ?? error).slice(0, 60)}). Nothing was dropped.`,
-                            {},
-                        );
+                        while (Date.now() < until && active.entity.position.distanceTo(target.position) > 1.8) {
+                            if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                            try {
+                                await withDeadline(
+                                    active,
+                                    active.pathfinder.goto(
+                                        new goals.GoalNear(target.position.x, target.position.y, target.position.z, 1),
+                                    ),
+                                    Math.min(20000, until - Date.now()),
+                                );
+                            } catch (error) {
+                                if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                                lastErr = error;
+                            }
+                            target = active.players?.[pl.username]?.entity ?? target;
+                        }
                     } finally {
                         signal?.removeEventListener('abort', onAbort);
                     }
-                    target = active.players?.[pl.username]?.entity ?? target;
+                    if (active.entity.position.distanceTo(target.position) > 1.8) {
+                        const t = target.position,
+                            me = active.entity.position;
+                        throw failWith(
+                            'no_path',
+                            `Could not get next to ${a.to} within a minute: they are at ${Math.round(t.x)},${Math.round(t.y)},${Math.round(t.z)}, ${Math.round(me.distanceTo(t))} blocks from you${lastErr ? ` (${String(lastErr?.message ?? lastErr).slice(0, 60)})` : ''}. Nothing was dropped. Ask them to stay put or come to you, or put the items in a chest.`,
+                            {},
+                        );
+                    }
                 }
                 const dx = target.position.x - active.entity.position.x,
                     dz = target.position.z - active.entity.position.z;
