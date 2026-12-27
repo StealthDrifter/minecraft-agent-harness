@@ -600,7 +600,7 @@ test('gather stops with missing_item when the tool cannot harvest', async () => 
     });
     const out = await run('gather', { block: 'cobblestone', count: 2 });
     assert.equal(failureCode(out), 'missing_item');
-    assert.match(out.details.error, /better tool/);
+    assert.match(out.details.error, /only drops anything when mined with wooden_pickaxe or stone_pickaxe/);
 });
 
 test('craft count means items, not recipe repetitions', async () => {

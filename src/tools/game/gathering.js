@@ -23,6 +23,22 @@ export function gatherTypes(registry, wanted) {
     return [...new Set([...own, ...droppers])];
 }
 
+// Message when none of the blocks can drop anything with what you carry (stone without a pickaxe),
+// naming the tools that would; null when one of them needs no tool or you have a fitting one.
+export function toolShortfall(active, blockNames) {
+    const reg = active.registry;
+    const defs = blockNames.map(n => reg?.blocksByName?.[n]).filter(Boolean);
+    if (!defs.length || defs.some(d => !d.harvestTools)) return null;
+    const carried = new Set((active.inventory?.items?.() ?? []).map(i => i.name));
+    const ids = new Set(defs.flatMap(d => Object.keys(d.harvestTools).map(Number)));
+    const tools = [...ids]
+        .sort((p, q) => p - q)
+        .map(id => reg.items?.[id]?.name)
+        .filter(Boolean);
+    if (!tools.length || tools.some(t => carried.has(t))) return null;
+    return `${defs.map(d => d.name).join(' / ')} only drops anything when mined with ${tools.slice(0, 2).join(' or ')}${tools.length > 2 ? ' (or a better pickaxe-tier tool)' : ''}, and you carry none.`;
+}
+
 export function createGathering(ctx) {
     const {
         add,
@@ -70,6 +86,8 @@ export function createGathering(ctx) {
                         : unknownName(active.registry, 'block', a.block),
                 );
             }
+            const noTool = toolShortfall(active, types);
+            if (noTool) throw failWith('missing_item', `Mined nothing: ${noTool} Get one first.`);
             const { Movements, goals } = await pathfinderModule();
             await leaveCanopy(active, signal);
             let skip = gatherSkips.get(active.username);
@@ -220,7 +238,10 @@ export function createGathering(ctx) {
                     'not_found',
                     far
                         ? `No reachable ${a.block} within 64 blocks. Nearest seen is ${far.name} at ${far.position.x},${far.position.y},${far.position.z} (${Math.round(p.distanceTo(far.position))} blocks away): go_to near it, then gather again.${skipNote}`
-                        : `No ${a.block} in the loaded world around you (256 blocks). Explore in a new direction with go_to, then gather again.`,
+                        : `No ${a.block} in the loaded world around you (256 blocks).` +
+                              (crafted(active, a.block, types)
+                                  ? ` ${a.block} does not occur naturally; it is crafted (craft it).`
+                                  : ' Explore in a new direction with go_to, then gather again.'),
                     far ? { nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : {},
                 );
             }
@@ -267,6 +288,15 @@ export function createGathering(ctx) {
             const tool = active.pathfinder?.bestHarvestTool?.(b);
             if (tool) await active.equip(tool, 'hand');
             await untilAbort(active.dig(b, true), signal);
+        }
+    }
+    function crafted(active, wanted, types) {
+        if (types.some(t => NATURAL_TERRAIN.test(t) || /_(log|stem|wood|hyphae)$/.test(t))) return false;
+        const id = active.registry?.itemsByName?.[wanted]?.id;
+        try {
+            return id != null && (active.recipesAll?.(id, null, true)?.length ?? 0) > 0;
+        } catch {
+            return false;
         }
     }
     // The nearest matching block within 24 blocks that is out of sight under the ground, with how deep
@@ -427,6 +457,8 @@ export function createGathering(ctx) {
         coords,
         async (a, ctx) => {
             const active = ctx.bot;
+            const short = toolShortfall(active, [at(active, a.x, a.y, a.z)?.name].filter(Boolean));
+            if (short) throw failWith('missing_item', `Not broken: ${short}`);
             try {
                 const target = at(active, a.x, a.y, a.z);
                 const seen = b =>
