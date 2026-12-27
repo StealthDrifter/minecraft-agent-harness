@@ -1413,3 +1413,36 @@ test('craft reports a failure instead of success when the server never hands ove
     assert.equal(failureCode(out), 'action_failed');
     assert.match(out.details.error, /did not hand over the wooden_sword/);
 });
+
+test('craft does not craft twice when the server takes the ingredients but hands the item over late', async () => {
+    const b = bot();
+    b.registry = {
+        itemsByName: { oak_planks: { id: 7 }, oak_log: { id: 3 } },
+        items: { 3: { name: 'oak_log' }, 7: { name: 'oak_planks' } },
+    };
+    b.recipesFor = () => [
+        {
+            result: { id: 7, count: 4 },
+            delta: [
+                { id: 3, count: -1 },
+                { id: 7, count: 4 },
+            ],
+        },
+    ];
+    const inv = [{ name: 'oak_log', count: 2, type: 3 }];
+    b.inventory.items = () => inv.filter(i => i.count > 0);
+    let crafts = 0;
+    b.craft = () => {
+        crafts++;
+        inv[0].count -= 1;
+        setTimeout(() => inv.push({ name: 'oak_planks', count: 4, type: 7 }), 700);
+    };
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => [] },
+        perception: { isBlockVisible: () => false },
+    });
+    const out = await run('craft', { item: 'oak_planks', count: 4 });
+    assert.equal(crafts, 1, JSON.stringify(out.details).slice(0, 300));
+    assert.equal(out.details.result.crafted, 4);
+});

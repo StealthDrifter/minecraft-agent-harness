@@ -198,19 +198,34 @@ export function createCrafting(ctx) {
                     throw withFailureCode(new Error(why), 'missing_item');
                 }
                 const have = invCount(active, itemName);
+                // The ingredients this craft uses up; if they went down, the server did craft it even
+                // when the product has not shown up yet, and crafting again would spend them twice.
+                const used = (recipes[0].delta ?? [])
+                    .filter(d => d.count < 0)
+                    .map(d => active.registry.items?.[d.id]?.name)
+                    .filter(Boolean);
+                const usedBefore = used.map(n => invCount(active, n));
+                const spent = () => used.some((n, i) => invCount(active, n) < usedBefore[i]);
                 await untilAbort(active.craft(recipes[0], 1, table ?? null), signal);
                 await settleInventory(active);
                 if (invCount(active, itemName) <= have && !signal?.aborted) {
-                    await new Promise(r => setTimeout(r, 400));
-                    await untilAbort(active.craft(recipes[0], 1, table ?? null), signal);
-                    await settleInventory(active);
+                    if (spent()) {
+                        for (let t = 0; t < 30 && invCount(active, itemName) <= have && !signal?.aborted; t++)
+                            await new Promise(r => setTimeout(r, 100));
+                    } else {
+                        await new Promise(r => setTimeout(r, 400));
+                        await untilAbort(active.craft(recipes[0], 1, table ?? null), signal);
+                        await settleInventory(active);
+                    }
                 }
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                 const made = invCount(active, itemName) - have;
                 if (made <= 0)
                     throw failWith(
                         'action_failed',
-                        `The server did not hand over the ${itemName} (the crafting window got out of sync with the server). Nothing was used up; the materials are still in your inventory. Crafted ${crafted} so far.`,
+                        spent()
+                            ? `The server took the ingredients for ${itemName} but has not shown the item in your inventory yet. Check your inventory before crafting again. Crafted ${crafted} so far.`
+                            : `The server did not hand over the ${itemName} (the crafting window got out of sync with the server). Nothing was used up; the materials are still in your inventory. Crafted ${crafted} so far.`,
                         { crafted },
                     );
                 repetitions++;
