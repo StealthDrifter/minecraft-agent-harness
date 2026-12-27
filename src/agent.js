@@ -570,6 +570,7 @@ export async function startAgent(settings, options = {}) {
                         ...(me ? { distance: Math.round(Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z)) } : {}),
                         ...(st.action ? { action: st.action } : {}),
                         ...(st.planStep ? { planStep: st.planStep } : {}),
+                        ...(built.areaOf(peer) ? { built: built.areaOf(peer) } : {}),
                         ...(st.said && Date.now() - Date.parse(st.saidAt) < 300000
                             ? {
                                   lastSaid: st.said,
@@ -589,12 +590,14 @@ export async function startAgent(settings, options = {}) {
             const orders = team ? orderLines() : [];
             const leftView = viewLog.drain();
             const teammates = team ? teamView() : [];
+            const mine = team ? built.areaOf(name) : null;
             const state = {
                 ...(alert ? { alert } : {}),
                 ...(orders.length ? { operatorOrders: orders } : {}),
                 ...(leftView.length ? { leftView } : {}),
                 ...(teammates.length ? { teammates } : {}),
                 ...(myPlan ? { myPlan } : {}),
+                ...(mine ? { youBuilt: mine } : {}),
                 ...current.state,
             };
             if (team) {

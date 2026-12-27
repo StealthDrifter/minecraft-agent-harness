@@ -66,5 +66,19 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
             refresh();
             return placed.get(key(position)) ?? null;
         },
+        // Where one builder's blocks are: how many, and the x/z extent of the main cluster (blocks within
+        // 16 of their median), so a stray pillar or table far off does not stretch the area.
+        areaOf(who) {
+            refresh();
+            const pts = [];
+            for (const [at, by] of placed) if (by === who) pts.push(at.split(',').map(Number));
+            if (!pts.length) return null;
+            const med = i => [...pts].map(p => p[i]).sort((a, b) => a - b)[Math.floor(pts.length / 2)];
+            const mx = med(0),
+                mz = med(2);
+            const main = pts.filter(p => Math.abs(p[0] - mx) <= 16 && Math.abs(p[2] - mz) <= 16);
+            const span = i => [Math.min(...main.map(p => p[i])), Math.max(...main.map(p => p[i]))];
+            return { blocks: pts.length, x: span(0), y: span(1), z: span(2) };
+        },
     };
 }
