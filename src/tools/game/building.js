@@ -420,6 +420,99 @@ export function createBuilding(ctx) {
         },
         { ...body, required: ['block', 'x', 'y', 'z', 'axis', 'count'] },
     );
+    // The usual way to get through a night or away from a mob crowd with nothing but one block: dig three
+    // blocks straight down into natural ground and seal the opening above your head.
+    add(
+        'shelter',
+        'Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.',
+        {},
+        async (_a, { bot: active, signal }) => {
+            const p = active.entity.position;
+            const x = Math.floor(p.x),
+                z = Math.floor(p.z),
+                y = Math.floor(p.y + 0.01);
+            const solid = b => b?.boundingBox === 'block';
+            const wet = b => /water|lava/.test(b?.name ?? '');
+            const diggable = b =>
+                solid(b) && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && !ctx.built?.has?.(b.position);
+            const where = (b, yy) => `${b?.name ?? 'nothing'} at ${x},${yy},${z}`;
+            for (const yy of [y - 1, y - 2, y - 3])
+                if (!diggable(at(active, x, yy, z)))
+                    throw failWith(
+                        'no_support',
+                        `Cannot dig in here: ${where(at(active, x, yy, z), yy)} is not plain natural ground. Move onto open dirt or stone first.`,
+                    );
+            const floor = at(active, x, y - 4, z);
+            if (!solid(floor) || wet(floor))
+                throw failWith(
+                    'drop_ahead',
+                    `Cannot dig in here: under the hole would be ${where(floor, y - 4)} (a cave or water), not a floor. Move a few blocks and try again.`,
+                );
+            for (const yy of [y - 2, y - 3])
+                for (const [dx, dz] of [
+                    [1, 0],
+                    [-1, 0],
+                    [0, 1],
+                    [0, -1],
+                ]) {
+                    const w = at(active, x + dx, yy, z + dz);
+                    if (!solid(w) || wet(w))
+                        throw failWith(
+                            'no_support',
+                            `Cannot dig in here: the pocket would open sideways onto ${w?.name ?? 'nothing'} at ${x + dx},${yy},${z + dz}. Move onto solid ground and try again.`,
+                        );
+                }
+            const sealWith = () =>
+                (active.inventory?.items?.() ?? []).find(i =>
+                    /^(dirt|cobblestone|cobbled_deepslate|stone|andesite|diorite|granite|tuff|netherrack|.*_planks|sandstone|deepslate)$/.test(
+                        i.name,
+                    ),
+                );
+            if (!sealWith())
+                throw failWith(
+                    'missing_item',
+                    'You carry no block to seal the opening with (dirt, cobblestone, planks...). Get one first; digging here also gives you dirt or stone.',
+                );
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            for (const yy of [y - 1, y - 2, y - 3]) {
+                if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                const b = at(active, x, yy, z);
+                const tool = active.pathfinder?.bestHarvestTool?.(b);
+                if (tool) await active.equip(tool, 'hand');
+                await untilAbort(active.dig(b, true), signal);
+                for (let i = 0; i < 20 && Math.floor(active.entity.position.y + 0.01) > yy; i++) await sleep(100);
+            }
+            const fy = Math.floor(active.entity.position.y + 0.01);
+            if (fy > y - 3)
+                throw failWith(
+                    'action_failed',
+                    `Dug the hole but you did not drop into it (you are at y=${fy}). Try again.`,
+                );
+            const item = sealWith();
+            if (!item)
+                throw failWith(
+                    'missing_item',
+                    'You are in the hole but have no block left to seal the opening above you.',
+                );
+            try {
+                await placeBlock(active, { block: item.name, x, y: y - 1, z }, signal);
+            } catch (error) {
+                if (signal?.aborted || error?.name === 'AbortError') throw error;
+                throw failWith(
+                    failureCode(error) ?? 'action_failed',
+                    `You are down the hole at y=${fy} but sealing the opening at ${x},${y - 1},${z} failed: ${String(error?.message ?? error).slice(0, 160)}`,
+                );
+            }
+            return {
+                sheltered: true,
+                at: { x, y: fy, z },
+                sealedWith: item.name,
+                seal: { x, y: y - 1, z },
+                note: 'You are in a closed pocket 3 blocks down. return_to_surface gets you out.',
+            };
+        },
+        body,
+    );
     add(
         'place_box',
         'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on; on a gentle slope gaps of up to 2 blocks under the bottom layer are filled as a foundation. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',

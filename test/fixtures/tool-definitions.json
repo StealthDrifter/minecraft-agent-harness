@@ -1300,6 +1300,23 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "shelter",
+      "label": "shelter",
+      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
     }
   ],
   "creative": [
@@ -2640,6 +2657,23 @@
         "required": [
           "text"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shelter",
+      "label": "shelter",
+      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [],
         "additionalProperties": false
       }
     }
@@ -4110,6 +4144,23 @@
         "required": [
           "text"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "shelter",
+      "label": "shelter",
+      "description": "Dig 3 blocks straight down into the natural ground where you stand and seal the opening above your head with one block from your inventory (dirt, cobblestone, planks...), leaving you safe in a closed pocket, e.g. for the night or to escape mobs. Needs plain dirt/stone under you with no cave below. Get out later with return_to_surface.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [],
         "additionalProperties": false
       }
     }

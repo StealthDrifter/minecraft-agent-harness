@@ -492,3 +492,29 @@ test('place_box lays a foundation under the low side of a gentle slope', async (
     assert.equal(w.cells.get('2,-60,2'), 'oak_planks');
     assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
 });
+
+test('shelter digs three blocks down into the ground and seals the opening above your head', async () => {
+    const ground = [];
+    for (let x = -3; x <= 3; x++)
+        for (let z = -3; z <= 3; z++) for (let y = -60; y <= -56; y++) ground.push([x, y, z, 'dirt']);
+    const w = makeWorld([...floor, ...ground], { mode: 'survival', at: [0.5, -55, 0.5] });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 5, slot: 36 }];
+    const r = await w.run('shelter', {});
+    assert.equal(r.isError, undefined, r.content[0].text);
+    assert.deepEqual(w.dug, ['0,-56,0', '0,-57,0', '0,-58,0']);
+    assert.equal(Math.floor(w.b.entity.position.y), -58);
+    assert.ok(w.cells.has('0,-56,0'), 'opening sealed');
+    assert.equal(r.details.result.sheltered, true);
+});
+
+test('shelter refuses where the pocket would open into a cave', async () => {
+    const ground = [];
+    for (let x = -3; x <= 3; x++)
+        for (let z = -3; z <= 3; z++) for (let y = -58; y <= -56; y++) ground.push([x, y, z, 'dirt']);
+    const w = makeWorld([...floor, ...ground], { mode: 'survival', at: [0.5, -55, 0.5] });
+    w.b.inventory.items = () => [{ name: 'dirt', type: 1, count: 5, slot: 36 }];
+    const r = await w.run('shelter', {});
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /cave or water/);
+    assert.deepEqual(w.dug, []);
+});
