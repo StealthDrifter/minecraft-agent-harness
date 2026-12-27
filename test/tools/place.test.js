@@ -530,3 +530,13 @@ test('place_box and shelter are only offered when the config opts in', () => {
     assert.ok(!plain.some(t => t.name === 'place_box' || t.name === 'shelter'));
     assert.ok(makeWorld(floor).tools.some(t => t.name === 'place_box'));
 });
+
+test('place into a cell buried in the ground says where the surface is, without digging', async () => {
+    const hill = [];
+    for (let y = -60; y <= -58; y++) hill.push([3, y, 0, 'dirt']);
+    const w = makeWorld([...floor, ...hill], { mode: 'survival' });
+    const r = await w.run('place', { block: 'oak_planks', x: 3, y: -60, z: 0 });
+    assert.equal(failureCode(r), 'occupied_target');
+    assert.match(r.content[0].text, /inside the ground .*surface there is at y=-58, so y=-57 would sit on the ground/);
+    assert.deepEqual(w.dug, []);
+});

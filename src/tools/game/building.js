@@ -64,6 +64,18 @@ export function createBuilding(ctx) {
                 'go_to a point nearer the target, then place again',
             );
         if (!replaceable.includes(target.name) && target.name !== a.block && NATURAL_TERRAIN.test(target.name)) {
+            // Buried under more ground (a guessed height): say where the surface is instead of digging down.
+            const above = at(active, a.x, a.y + 1, a.z);
+            if (solidSupport(above) && NATURAL_TERRAIN.test(above.name) && !/leaves/.test(above.name)) {
+                let top = a.y + 1;
+                while (top < a.y + 40 && solidSupport(at(active, a.x, top + 1, a.z))) top++;
+                throw fail(
+                    'occupied_target',
+                    `${a.x},${a.y},${a.z} is inside the ground (${target.name}, with ${above.name} above it). The ground surface there is at y=${top}, so y=${top + 1} would sit on the ground.`,
+                    `place(${a.x},${top + 1},${a.z},${a.block})`,
+                    { observed: target.name, surfaceY: top },
+                );
+            }
             try {
                 const b = await reachBlock(active, target, signal);
                 await untilAbort(active.dig(b, true), signal);

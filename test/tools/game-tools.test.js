@@ -949,7 +949,10 @@ test('send_dm holds a second message to the same teammate for a short while', as
     assert.match(again.details.reason, /carry on with your own part/);
     const all = await run('send_dm', { to: 'all', text: 'three' });
     assert.deepEqual(all.details.recipients, ['Other']);
-    assert.deepEqual(calls.map(c => c[1]), ['one', 'three']);
+    assert.deepEqual(
+        calls.map(c => c[1]),
+        ['one', 'three'],
+    );
 });
 
 test('actual native inventory server held-slot echo is allowed once, only in its synchronous authoritative event', async () => {
@@ -1445,4 +1448,15 @@ test('craft does not craft twice when the server takes the ingredients but hands
     const out = await run('craft', { item: 'oak_planks', count: 4 });
     assert.equal(crafts, 1, JSON.stringify(out.details).slice(0, 300));
     assert.equal(out.details.result.crafted, 4);
+});
+
+test('a queued action gets its full deadline from when it starts, not from when it was queued', async () => {
+    const b = installSkillCompatibility(bot());
+    const runner = createActionRunner(b);
+    const first = runner.run('first', () => delay(60), { timeoutMs: 1000 });
+    const second = runner.run('second', () => delay(80).then(() => 'done'), { timeoutMs: 100 });
+    await first;
+    assert.equal(await second, 'done'); // 60ms queued + 80ms running > 100ms, yet it finishes
+    const slow = runner.run('slow', () => delay(500), { timeoutMs: 50 });
+    await assert.rejects(slow, /slow was still running and was stopped/);
 });

@@ -419,14 +419,45 @@ export function createActionRunner(
             const forward = () => controller.abort(abortError('Action cancelled'));
             if (signal?.aborted) forward();
             else signal?.addEventListener('abort', forward, { once: true });
-            const deadline = Date.now() + timeoutMs;
-            const timer = setTimeout(
+            // The deadline runs from when the action starts, not from when it was queued behind others.
+            let deadline = Date.now() + timeoutMs;
+            let timer = null;
+            const expire = () => {
+                const p = bot.entity?.position;
+                const where = p ? ` You are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}.` : '';
+                const last = String(bot.output ?? '')
+                    .trim()
+                    .split('\n')
+                    .filter(Boolean)
+                    .pop();
+                controller.abort(
+                    withFailureCode(
+                        abortError(
+                            `Action deadline exceeded (${timeoutMs}ms): ${name} was still running and was stopped.${where}${last ? ` Last step: ${last.slice(0, 160)}` : ''}`,
+                        ),
+                        'timeout',
+                    ),
+                );
+            };
+            // Waiting in the queue is bounded by the same budget, so a call never hangs the turn; once it
+            // starts it gets its full budget again.
+            timer = setTimeout(
                 () =>
                     controller.abort(
-                        withFailureCode(abortError(`Action deadline exceeded (${timeoutMs}ms)`), 'timeout'),
+                        withFailureCode(
+                            abortError(
+                                `Action deadline exceeded (${timeoutMs}ms) while ${name} waited for the previous action to finish; it never started.`,
+                            ),
+                            'timeout',
+                        ),
                     ),
                 timeoutMs,
             );
+            const arm = () => {
+                clearTimeout(timer);
+                deadline = Date.now() + timeoutMs;
+                timer = setTimeout(expire, timeoutMs);
+            };
             let rejectAbort;
             const cancelled = new Promise((_, reject) => {
                 rejectAbort = reject;
@@ -444,6 +475,7 @@ export function createActionRunner(
                 boundary.ensure();
                 const owner = { signal: controller.signal, active: true };
                 started = true;
+                arm();
                 current = { name, controller };
                 bot.interrupt_code = false;
                 let stopping;
