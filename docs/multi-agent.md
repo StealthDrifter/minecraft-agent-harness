@@ -57,6 +57,18 @@ shown by your local server if needed. `examples/dictator-swarm.json` adds a 9B O
 Both examples disable shell and shared-machine access. Human commands use `@all clear the trees to the north` or
 `@Worker02 gather the logs near spawn` in Minecraft chat.
 
+## What each team observation adds
+
+- `teammates`: each teammate's position, distance, current action, the step it is on in its own plan (`planStep`) and
+  the last thing it said, read from the status file its process writes every 3 seconds. A teammate whose file is
+  older than 20 seconds (stopped or crashed) is left out.
+- `myPlan`: the agent's own task list from `set_plan`, kept in `<stateDir>/<agent>/plan.json` across restarts.
+- `blocks`: visible blocks grouped by type, each with how many were seen, the nearest one's position and its distance.
+  `observe_world` with a `block` name lists every matching block instead.
+- `daylight` (for example `night; sunrise in about 6 min`) and `standingOn`.
+
+Messages between agents wait for the end of the recipient's current action instead of cancelling it.
+
 ## Entities that left view
 
 Observation entities carry `distance`. Anything that came into view and was gone by the next

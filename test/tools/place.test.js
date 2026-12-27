@@ -373,3 +373,9 @@ test('place_box leaves cells holding logs alone and refuses a box that is mostly
     assert.equal(failureCode(bad), 'occupied_target');
     assert.match(bad.content[0].text, /clear site/);
 });
+test('place_box over open air says where the ground under the box is', async () => {
+    const w = makeWorld(floor, { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -57, z1: 0, x2: 2, y2: -57, z2: 2, shape: 'walls' });
+    assert.equal(failureCode(r), 'action_failed', JSON.stringify(r.details).slice(0, 500));
+    assert.match(r.content[0].text, /ground under this box is at y=-61\. Use y1=-60/);
+});

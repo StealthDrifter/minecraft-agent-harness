@@ -407,7 +407,7 @@ export function createBuilding(ctx) {
     );
     add(
         'place_box',
-        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural ground and leaves are cleared). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
         {
             block: name,
             x1: coords.x,
@@ -445,7 +445,13 @@ export function createBuilding(ctx) {
             const obstructed = [];
             for (let i = cells.length - 1; i >= 0; i--) {
                 const b = at(active, cells[i].x, cells[i].y, cells[i].z);
-                if (b && b.name !== a.block && !replaceable.includes(b.name) && !NATURAL_TERRAIN.test(b.name)) {
+                // Leaves count as obstructions too: they sit in tree canopies that place() rarely reaches.
+                if (
+                    b &&
+                    b.name !== a.block &&
+                    !replaceable.includes(b.name) &&
+                    (!NATURAL_TERRAIN.test(b.name) || /leaves/.test(b.name))
+                ) {
                     obstructed.push({ at: cells[i], block: b.name });
                     cells.splice(i, 1);
                 }
@@ -463,7 +469,7 @@ export function createBuilding(ctx) {
                 failures = new Map();
             let stopped = null;
             // Several passes: a cell with no support yet may get one from a neighbour placed later in the pass.
-            for (let pass = 0; pass < 3 && !stopped; pass++) {
+            for (let pass = 0; pass < 4 && !stopped; pass++) {
                 let progress = false;
                 for (let y = y0; y <= y1 && !stopped; y++) {
                     const layer = cells.filter(c => c.y === y && !done.has(cellKey(c)) && !present.has(cellKey(c)));
@@ -473,12 +479,20 @@ export function createBuilding(ctx) {
                             stopped = 'time';
                             break;
                         }
+                        // Grow from cells that already touch something solid (like a player extending a wall),
+                        // nearest first; a cell with nothing beside it yet waits until a neighbour is built.
                         const me = active.entity.position;
-                        layer.sort(
-                            (p, q) =>
-                                Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z) -
-                                Math.hypot(q.x + 0.5 - me.x, q.z + 0.5 - me.z),
-                        );
+                        const touches = c =>
+                            [
+                                [1, 0, 0],
+                                [-1, 0, 0],
+                                [0, 1, 0],
+                                [0, -1, 0],
+                                [0, 0, 1],
+                                [0, 0, -1],
+                            ].some(([dx, dy, dz]) => solidSupport(at(active, c.x + dx, c.y + dy, c.z + dz)));
+                        const dist = c => Math.hypot(c.x + 0.5 - me.x, c.z + 0.5 - me.z);
+                        layer.sort((p, q) => Number(touches(q)) - Number(touches(p)) || dist(p) - dist(q));
                         const cell = layer.shift(),
                             k = cellKey(cell);
                         // One slow cell must not run into the action deadline and lose the whole report.
@@ -517,7 +531,37 @@ export function createBuilding(ctx) {
                 if (!progress || !failures.size) break;
             }
             const left = cells.length - done.size - present.size;
+            // Floating bottom cells usually mean y1 was guessed: say where the ground under the box really is.
+            const floating = [...failures.values()].some(f => f.code === 'no_support' && f.at.y === y0);
+            let ground = null;
+            if (floating) {
+                const heights = [];
+                for (const [x, z] of [
+                    [x0, z0],
+                    [x1, z0],
+                    [x0, z1],
+                    [x1, z1],
+                    [Math.round((x0 + x1) / 2), Math.round((z0 + z1) / 2)],
+                ])
+                    for (let y = y0 - 1; y >= y0 - 24; y--) {
+                        const b = at(active, x, y, z);
+                        if (!b) break;
+                        if (solidSupport(b) && !/leaves/.test(b.name)) {
+                            heights.push(y);
+                            break;
+                        }
+                    }
+                if (heights.length) {
+                    const lo = Math.min(...heights),
+                        hi = Math.max(...heights);
+                    ground = {
+                        groundY: lo === hi ? lo : { min: lo, max: hi },
+                        hint: `The bottom layer y1=${y0} floats: the ground under this box is at y=${lo === hi ? lo : `${lo}..${hi}`}. Use y1=${hi + 1} to build on the ground${lo !== hi ? ' (fill the low side first, or pick flatter ground)' : ''}.`,
+                    };
+                }
+            }
             const summary = {
+                ...(ground ?? {}),
                 box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
                 cells: cells.length,
                 ...(obstructed.length
@@ -543,7 +587,8 @@ export function createBuilding(ctx) {
                     stopped === 'out_of_blocks' ? 'missing_item' : 'action_failed',
                     stopped === 'out_of_blocks'
                         ? `You have no ${a.block}. Get ${left} first.`
-                        : `Placed nothing; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`,
+                        : (ground?.hint ??
+                              `Placed nothing; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`),
                     summary,
                 );
             return summary;

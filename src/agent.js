@@ -39,6 +39,7 @@ import { installDamageWake } from './body/damage.js';
 import { buildSystemPrompt } from './prompt.js';
 import { setSettings } from './skills/settings.js';
 import { validateAgentConfig, safeError, runtimeStatus, isRefusedLateMutation } from './lifecycle.js';
+import { createPlanTool, currentStep } from './tools/plan-tool.js';
 import { EXIT, kickText, isFatalKick, connectionMessage, activityLine } from './startup.js';
 
 const EXIT_FOR = {
@@ -181,6 +182,14 @@ export async function startAgent(settings, options = {}) {
     // death or respawn. A newer order replaces conflicting older ones; the model judges conflicts.
     const operatorOrders = [];
     let lastSaid = null;
+    // The agent's own task list (set_plan), kept on disk so a restart does not lose it.
+    let myPlan = null;
+    const planFile = path.join(root, 'plan.json');
+    try {
+        if (existsSync(planFile)) myPlan = JSON.parse(readFileSync(planFile, 'utf8'));
+    } catch {
+        myPlan = null;
+    }
     const ORDER_TTL_MS = 3600000;
     const orderLines = () => {
         const now = Date.now();
@@ -254,7 +263,10 @@ export async function startAgent(settings, options = {}) {
                 void appendDeathLog().then(line => {
                     runner?.start();
                     runner?.enqueue(
-                        { kind: 'respawn', text: `You ${line.replace(/^- [^ ]+: /, '')}` },
+                        {
+                            kind: 'respawn',
+                            text: `You ${line.replace(/^- [^ ]+: /, '')} Everything you carried dropped where you died and disappears after about 5 minutes; your inventory is now empty unless the observation shows otherwise.`,
+                        },
                         { key: 'respawn', urgent: true },
                     );
                 });
@@ -533,6 +545,7 @@ export async function startAgent(settings, options = {}) {
                         position: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) },
                         ...(me ? { distance: Math.round(Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z)) } : {}),
                         ...(st.action ? { action: st.action } : {}),
+                        ...(st.planStep ? { planStep: st.planStep } : {}),
                         ...(st.said && Date.now() - Date.parse(st.saidAt) < 300000
                             ? { lastSaid: st.said, saidSecondsAgo: Math.round((Date.now() - Date.parse(st.saidAt)) / 1000) }
                             : {}),
@@ -554,6 +567,7 @@ export async function startAgent(settings, options = {}) {
                 ...(orders.length ? { operatorOrders: orders } : {}),
                 ...(leftView.length ? { leftView } : {}),
                 ...(teammates.length ? { teammates } : {}),
+                ...(myPlan ? { myPlan } : {}),
                 ...current.state,
             };
             if (team) {
@@ -632,6 +646,15 @@ export async function startAgent(settings, options = {}) {
                     };
                 }
         const tools = [...gameTools, ...workspaceTools];
+        tools.push(
+            createPlanTool({
+                set: steps => {
+                    myPlan = steps;
+                    atom(planFile, steps);
+                    record('plan_set', { steps });
+                },
+            }),
+        );
         if (team) {
             tools.push(createWaitTool({ requestWait: until => runner.requestWait(until) }));
             tools.push(...createDirectoryTools({ bot, peers, self: name }));
@@ -794,6 +817,7 @@ export async function startAgent(settings, options = {}) {
                     atom(path.join(root, 'runtime-status.json'), {
                         ...runtimeStatus(runner, actionRunner, bot),
                         ...(lastSaid ? { said: lastSaid.text, saidAt: new Date(lastSaid.at).toISOString() } : {}),
+                        ...(currentStep(myPlan) ? { planStep: currentStep(myPlan) } : {}),
                     });
                 } catch {
                     void finish('checkpoint_error');
