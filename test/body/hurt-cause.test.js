@@ -35,9 +35,10 @@ test('labels and grouping', () => {
             { by: 'zombie', id: 5, kind: 'hostile', at: { x: 1, y: 2, z: 4 } },
         ],
         15,
+        { held: null, attackers: [{ id: 5, name: 'Zombie', health: 17.5 }] },
     );
     assert.match(
         z,
-        /^YOU WERE HIT 2x since your last look: zombie \(entity id 5, hostile, at 1,2,4\) x2\. Health now 15\/20\. You can fight back/,
+        /^YOU WERE HIT 2x since your last look: zombie \(entity id 5, hostile, at 1,2,4\) x2\. Health now 15\/20\. Your hand is empty\. Zombie 5 has 18 health\. You can fight back/,
     );
 });

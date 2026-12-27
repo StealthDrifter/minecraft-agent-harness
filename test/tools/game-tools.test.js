@@ -946,7 +946,7 @@ test('send_dm holds a second message to the same teammate for a short while', as
     assert.equal((await run('send_dm', { to: 'Peer', text: 'one' })).details.sent, true);
     const again = await run('send_dm', { to: 'Peer', text: 'two' });
     assert.equal(again.details.sent, false);
-    assert.match(again.details.reason, /get on with your work/);
+    assert.match(again.details.reason, /carry on with your own part/);
     const all = await run('send_dm', { to: 'all', text: 'three' });
     assert.deepEqual(all.details.recipients, ['Other']);
     assert.deepEqual(calls.map(c => c[1]), ['one', 'three']);

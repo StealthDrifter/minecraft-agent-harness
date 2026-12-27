@@ -28,7 +28,7 @@ export function createCommunication(ctx) {
                     if (!recipients.length)
                         return {
                             sent: false,
-                            reason: `you messaged everyone less than ${DM_GAP_MS / 1000}s ago; they see it at their next decision, so get on with your work`,
+                            reason: `not sent: you messaged everyone less than ${DM_GAP_MS / 1000}s ago. Do not wait for a reply: carry on with your own part of the job (decide for yourself if something is unsettled); their replies will appear in your observations.`,
                         };
                     for (const r of recipients) lastSent.set(r, Date.now());
                     return {
@@ -36,7 +36,10 @@ export function createCommunication(ctx) {
                         recipients,
                         ids: recipients.map(r => mailbox.sendDM(r, a.text)),
                         ...(recipients.length < everyone.length
-                            ? { skipped: everyone.filter(r => !recipients.includes(r)), reason: 'messaged them moments ago' }
+                            ? {
+                                  skipped: everyone.filter(r => !recipients.includes(r)),
+                                  reason: 'messaged them moments ago',
+                              }
                             : {}),
                     };
                 }
@@ -54,7 +57,7 @@ export function createCommunication(ctx) {
                 if (!player && cooling(recipient) > 0)
                     return {
                         sent: false,
-                        reason: `you messaged ${recipient} ${Math.round((DM_GAP_MS - cooling(recipient)) / 1000)}s ago; they see it at their next decision, so get on with your work and message again later if needed`,
+                        reason: `not sent: you messaged ${recipient} ${Math.round((DM_GAP_MS - cooling(recipient)) / 1000)}s ago and they may not have read it yet. Do not wait for a reply: carry on with your own part of the job (decide for yourself if something is unsettled); their replies will appear in your observations.`,
                         retryAfterMs: Math.round(cooling(recipient)),
                     };
                 if (!player) lastSent.set(recipient, Date.now());

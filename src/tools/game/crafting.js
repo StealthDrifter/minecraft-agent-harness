@@ -139,7 +139,11 @@ export function createCrafting(ctx) {
                         const r = [...variants].sort((p, q) => score(q) - score(p))[0];
                         const parts = (r?.delta ?? [])
                             .filter(d => d.count < 0)
-                            .map(d => `${-d.count} ${nameOf(d)} (you have ${haveOf(nameOf(d))})`);
+                            .map(d =>
+                                /_planks$/.test(nameOf(d)) && !haveOf(nameOf(d))
+                                    ? `${-d.count} planks of one wood type, e.g. oak_planks (you have none of ${nameOf(d)})`
+                                    : `${-d.count} ${nameOf(d)} (you have ${haveOf(nameOf(d))})`,
+                            );
                         if (parts.length)
                             needs = ` One craft takes ${parts.join(', ')} and gives ${r.result?.count ?? 1}.`;
                         if (steps.some(x => x.startsWith('crafted a crafting_table')))

@@ -457,10 +457,9 @@ export async function startAgent(settings, options = {}) {
                 );
             lowOxygen = low;
         });
-        const built = createBuiltRegistry(
-            path.join(team ? path.dirname(c.mailboxPath) : root, 'placed-blocks.jsonl'),
-            { agent: name },
-        );
+        const built = createBuiltRegistry(path.join(team ? path.dirname(c.mailboxPath) : root, 'placed-blocks.jsonl'), {
+            agent: name,
+        });
         // diggingCompleted reports the block after it broke (air), so name it before digging starts.
         const dig = bot.dig.bind(bot);
         bot.dig = async (block, ...rest) => {
@@ -529,13 +528,23 @@ export async function startAgent(settings, options = {}) {
                 }
             }, 400),
         );
+        // Living entities carry their health in metadata slot 9 (1.21); absent for some entities.
+        const mobHealth = e => {
+            const h = e?.health ?? e?.metadata?.[9];
+            return typeof h === 'number' ? h : null;
+        };
         let hitInfoAt = -Infinity;
         const hitAlert = () => {
             const unseen = hurtLog.filter(ev => !ev.shown);
             if (!unseen.length) return null;
             hitInfoAt = Date.now();
             for (const ev of unseen) ev.shown = true;
-            return formatHitAlert(unseen, bot.health);
+            const ids = [...new Set(unseen.map(ev => ev.id).filter(id => id != null))];
+            const attackers = ids
+                .map(id => bot.entities?.[id])
+                .filter(Boolean)
+                .map(e => ({ id: e.id, name: e.displayName ?? e.name, health: mobHealth(e) }));
+            return formatHitAlert(unseen, bot.health, { held: bot.heldItem?.name ?? null, attackers });
         };
         const alerts = () => [hitAlert(), messageAlert()].filter(Boolean).join('\n') || null;
         // What each teammate is doing, from the status file its own process writes every few seconds.

@@ -56,7 +56,7 @@ const evText = ev =>
     ev.id != null
         ? `${ev.by} (entity id ${ev.id}${ev.kind ? `, ${ev.kind}` : ''}${ev.at ? `, at ${ev.at.x},${ev.at.y},${ev.at.z}` : ''})${ev.offset ? `, ${ev.offset.distance} blocks away (dx ${ev.offset.dx}, dy ${ev.offset.dy}, dz ${ev.offset.dz})` : ''}`
         : ev.by;
-export function formatHitAlert(unseen, health) {
+export function formatHitAlert(unseen, health, { held, attackers = [] } = {}) {
     const groups = new Map();
     for (const ev of unseen) {
         const key = ev.id != null ? `e${ev.id}` : `c${ev.cause ?? ev.by}`;
@@ -64,8 +64,13 @@ export function formatHitAlert(unseen, health) {
         groups.set(key, { ev, n: (g?.n ?? 0) + 1 });
     }
     const parts = [...groups.values()].map(({ ev, n }) => `${evText(ev)}${n > 1 ? ` x${n}` : ''}`);
+    // Plain facts a player would see at a glance: what is in your hand and how hurt the attacker is.
+    const facts = [];
+    if (unseen.some(ev => ev.id != null)) facts.push(held ? `You are holding ${held}.` : 'Your hand is empty.');
+    for (const a of attackers)
+        if (Number.isFinite(a.health)) facts.push(`${a.name} ${a.id} has ${Math.round(a.health)} health.`);
     const fight = unseen.some(ev => ev.id != null)
-        ? ' You can fight back with attack(id) or get away with flee(id).'
+        ? ` ${facts.join(' ')} You can fight back with attack(id) or get away with flee(id).`
         : '';
     return `YOU WERE HIT ${unseen.length}x since your last look: ${parts.join('; ')}. Health now ${Math.round(health)}/20.${fight}`;
 }

@@ -263,12 +263,32 @@ export function createHelpers(ctx) {
             { target: p },
         );
     }
+    // Topping a tree can leave you standing on its leaves or trunk, where the pathfinder finds no way
+    // down. Dig out what is under your feet (leaves and natural logs only) until you are on the ground.
+    async function leaveCanopy(active, signal) {
+        if (typeof active.blockAt !== 'function' || !active.entity?.position) return;
+        for (let i = 0; i < 24; i++) {
+            if (signal?.aborted) return;
+            const p = active.entity.position;
+            const under = active.blockAt(p.offset(0, -0.5, 0));
+            if (!under || !/(_leaves|_log|_wood)$/.test(under.name) || ctx.built?.has(under.position)) return;
+            const below = [1, 2, 3].map(k => active.blockAt(under.position.offset(0, -k, 0)));
+            if (below.every(b => b && b.boundingBox === 'block' && !/(_leaves|_log|_wood)$/.test(b.name))) return;
+            try {
+                await untilAbort(active.dig(under, true), signal);
+            } catch {
+                return;
+            }
+            await new Promise(r => setTimeout(r, 350));
+        }
+    }
     return {
         DIRS,
         at,
         cellKey,
         goToHint,
         invCount,
+        leaveCanopy,
         nearestBlock,
         passable,
         pathfinderModule,

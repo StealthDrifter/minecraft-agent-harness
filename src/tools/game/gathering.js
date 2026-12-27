@@ -11,6 +11,7 @@ export function createGathering(ctx) {
         call,
         pathfinderModule,
         perception,
+        leaveCanopy,
         pickupDrops,
         progressWatch,
         skills,
@@ -46,6 +47,7 @@ export function createGathering(ctx) {
                       ? ['dirt', 'grass_block']
                       : [a.block];
             const { Movements, goals } = await pathfinderModule();
+            await leaveCanopy(active, signal);
             let skip = gatherSkips.get(active.username);
             if (!skip) gatherSkips.set(active.username, (skip = new Map()));
             const started = Date.now(),
@@ -191,6 +193,7 @@ export function createGathering(ctx) {
                     far ? { nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : {},
                 );
             }
+            if (!signal?.aborted) await leaveCanopy(active, signal);
             if (!signal?.aborted)
                 await sweepDrops(active, minedAt, goals, signal, {
                     ms: Math.max(1000, Math.min(10000, (deadline ?? Infinity) - Date.now() - 4000)),
@@ -240,10 +243,29 @@ export function createGathering(ctx) {
         if (!ids.length || typeof active.findBlocks !== 'function') return [];
         // Never more than 4 below your feet: chasing the next-nearest hidden block downwards digs a
         // shaft into the depths you cannot climb out of.
-        const feet = Math.floor(active.entity.position.y);
+        // Anchor the floor to the ground level around you, not your feet, so repeated calls from inside a
+        // shaft do not keep going deeper.
+        const me = active.entity.position;
+        const tops = [
+            [4, 0],
+            [-4, 0],
+            [0, 4],
+            [0, -4],
+        ]
+            .map(([dx, dz]) => {
+                for (let y = Math.floor(me.y) + 12; y >= Math.floor(me.y) - 40; y--) {
+                    const b = active.blockAt(me.offset(dx, y - me.y, dz));
+                    if (b && b.boundingBox === 'block' && !/(_leaves|_log)$/.test(b.name)) return y;
+                }
+                return null;
+            })
+            .filter(Number.isFinite)
+            .sort((p, q) => p - q);
+        const ground = tops.length ? tops[Math.floor(tops.length / 2)] : Math.floor(me.y) - 1;
+        const floor = Math.min(Math.floor(me.y), ground + 1) - 4;
         return active
             .findBlocks({ matching: ids, maxDistance: 12, count: 48 })
-            .filter(p => p.y >= feet - 4)
+            .filter(p => p.y >= floor)
             .map(p => active.blockAt(p))
             .filter(Boolean);
     }

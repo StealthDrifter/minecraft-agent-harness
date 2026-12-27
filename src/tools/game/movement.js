@@ -11,6 +11,7 @@ export function createMovement(ctx) {
         bot,
         call,
         goToHint,
+        leaveCanopy,
         passable,
         pathfinderModule,
         progressWatch,
@@ -25,8 +26,10 @@ export function createMovement(ctx) {
         'go_to',
         'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.',
         { ...coords, distance: number(0.5, 8) },
-        async (a, { bot: active }) => {
+        async (a, { bot: active, signal }) => {
             const tolerance = a.distance ?? 2;
+            // Stranded on a tree top (spawned there, or left there after chopping): get down first.
+            if (a.y < active.entity.position.y - 2) await leaveCanopy(active, signal);
             const watch = stallWatch(active),
                 prog = progressWatch(active, a),
                 t0 = Date.now();
