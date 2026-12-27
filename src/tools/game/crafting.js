@@ -101,6 +101,9 @@ export function createCrafting(ctx) {
                             { next: 'gather logs, craft 4 planks, then craft again' },
                         );
                     await untilAbort(active.craft(r, 1, null), signal);
+                    // Wait for the new table to show up in the inventory; placing at once can put
+                    // whatever was held (planks) instead.
+                    await settleInventory(active);
                     steps.push('crafted a crafting_table from 4 planks');
                 }
                 placedTable = await placeBeside(active, 'crafting_table', signal);

@@ -633,6 +633,8 @@ export async function startAgent(settings, options = {}) {
                     const out = await attack.execute('reflex', { id, chase: false, seconds: 10 }, stop.signal);
                     const r = out?.details?.result ?? out?.details ?? {};
                     record('reflex', { by, id, result: r });
+                    // Gave way to the agent's own action, or never got a swing in: nothing worth saying.
+                    if (r.error || r.cancelled || !(r.swings > 0)) return;
                     runner?.enqueue(
                         {
                             kind: 'reflex',
