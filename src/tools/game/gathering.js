@@ -1,7 +1,27 @@
-import { abortError, failWith } from './failures.js';
+import { abortError, failWith, unknownName } from './failures.js';
 import { NATURAL_TERRAIN, SAFE_DROP, fmtDrop, openDropBelow } from './guards.js';
 import { gatherSkips, posKey, requireFunction, settleInventory, untilAbort } from './runtime.js';
 import { coords, count, name, object } from './schema.js';
+
+// What to dig for a requested name: the block itself if it is one, plus the natural blocks that drop it
+// (stone for cobblestone, grass_block for dirt, coal_ore for coal, gravel for flint).
+export function gatherTypes(registry, wanted) {
+    if (!registry?.blocksByName) return [wanted];
+    const own = registry.blocksByName[wanted] ? [wanted] : [];
+    const itemId = registry.itemsByName?.[wanted]?.id;
+    const droppers =
+        itemId == null
+            ? []
+            : (registry.blocksArray ?? [])
+                  .filter(
+                      b =>
+                          (b.drops ?? []).includes(itemId) &&
+                          NATURAL_TERRAIN.test(b.name) &&
+                          !/^(farmland|dirt_path)$/.test(b.name),
+                  )
+                  .map(b => b.name);
+    return [...new Set([...own, ...droppers])];
+}
 
 export function createGathering(ctx) {
     const {
@@ -21,7 +41,7 @@ export function createGathering(ctx) {
     } = ctx;
     add(
         'gather',
-        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
+        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...), or the item they drop (coal digs coal_ore, flint digs gravel). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
             ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.',
         { block: name, count, near: object(coords) },
         async (a, { bot: active, signal, deadline }) => {
@@ -40,12 +60,16 @@ export function createGathering(ctx) {
                     ]),
                 );
             const before = counts();
-            const types =
-                a.block === 'cobblestone'
-                    ? ['cobblestone', 'stone']
-                    : a.block === 'dirt'
-                      ? ['dirt', 'grass_block']
-                      : [a.block];
+            const types = gatherTypes(active.registry, a.block);
+            if (!types.length) {
+                const itemOnly = active.registry?.itemsByName?.[a.block];
+                throw failWith(
+                    'validation',
+                    itemOnly
+                        ? `${a.block} is an item, and no natural block drops it; craft, smelt or find it another way.`
+                        : unknownName(active.registry, 'block', a.block),
+                );
+            }
             const { Movements, goals } = await pathfinderModule();
             await leaveCanopy(active, signal);
             let skip = gatherSkips.get(active.username);
@@ -185,6 +209,13 @@ export function createGathering(ctx) {
                                 : ''),
                         far ? { near, nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : { near },
                     );
+                const buried = far ? null : buriedNearest(active, types);
+                if (buried)
+                    throw failWith(
+                        'not_found',
+                        `None in sight. The nearest ${buried.name} is buried at ${buried.x},${buried.y},${buried.z}, ${buried.depth} blocks under the surface there (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}). Dig down to it (break_area a staircase going down, so you can walk back up), or look for exposed ${buried.name} on a hillside, cliff or cave.`,
+                        { nearest: { x: buried.x, y: buried.y, z: buried.z }, depth: buried.depth },
+                    );
                 throw failWith(
                     'not_found',
                     far
@@ -237,6 +268,33 @@ export function createGathering(ctx) {
             if (tool) await active.equip(tool, 'hand');
             await untilAbort(active.dig(b, true), signal);
         }
+    }
+    // The nearest matching block within 24 blocks that is out of sight under the ground, with how deep
+    // it sits below the surface of its column.
+    function buriedNearest(active, types) {
+        const ids = types.map(t => active.registry?.blocksByName?.[t]?.id).filter(id => id != null);
+        if (!ids.length || typeof active.findBlocks !== 'function') return null;
+        const me = active.entity.position;
+        const pos = active.findBlocks({ matching: ids, maxDistance: 24, count: 1 })?.[0];
+        if (!pos) return null;
+        let top = pos.y;
+        for (let y = pos.y + 1; y <= pos.y + 64; y++) {
+            const b = active.blockAt(pos.offset(0, y - pos.y, 0));
+            if (!b) break;
+            if (b.boundingBox === 'block' && !/(_leaves|_log)$/.test(b.name)) top = y;
+            else if (y - top > 3) break;
+        }
+        const b = active.blockAt(pos);
+        return b
+            ? {
+                  name: b.name,
+                  x: pos.x,
+                  y: pos.y,
+                  z: pos.z,
+                  depth: top - pos.y,
+                  distance: Math.round(me.distanceTo(pos)),
+              }
+            : null;
     }
     function hiddenNearby(active, types) {
         const ids = types.map(t => active.registry?.blocksByName?.[t]?.id).filter(id => id != null);

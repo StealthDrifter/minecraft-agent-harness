@@ -1,4 +1,4 @@
-import { failWith } from './failures.js';
+import { failWith, unknownName } from './failures.js';
 import { untilAbort } from './runtime.js';
 import { coords, integer, name } from './schema.js';
 
@@ -65,7 +65,7 @@ export function createContainers(ctx) {
         { item: name, count: integer(1, 2304), ...optionalAt },
         async (a, { bot: active, signal }) => {
             const id = active.registry?.itemsByName[a.item]?.id;
-            if (id === undefined) throw failWith('validation', `Unknown item ${a.item}.`, {});
+            if (id === undefined) throw failWith('validation', unknownName(active.registry, 'item', a.item), {});
             const have = invCount(active, a.item);
             if (!have) throw failWith('missing_item', `You carry no ${a.item}.`, {});
             const want = Math.min(a.count ?? have, have);
@@ -108,7 +108,7 @@ export function createContainers(ctx) {
         { item: name, count: integer(1, 2304), ...optionalAt },
         async (a, { bot: active, signal }) => {
             const id = active.registry?.itemsByName[a.item]?.id;
-            if (id === undefined) throw failWith('validation', `Unknown item ${a.item}.`, {});
+            if (id === undefined) throw failWith('validation', unknownName(active.registry, 'item', a.item), {});
             const { window, where } = await openStore(active, a, signal);
             try {
                 const contents = contentsOf(window.containerItems());

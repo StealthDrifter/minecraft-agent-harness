@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import mcData from 'minecraft-data';
+import { unknownName } from '../../src/tools/game/failures.js';
+import { gatherTypes } from '../../src/tools/game/gathering.js';
+
+const registry = mcData('1.21.6');
+
+test('unknown item names suggest the real ones', () => {
+    assert.match(unknownName(registry, 'item', 'sticks'), /Did you mean stick\?/);
+    assert.match(unknownName(registry, 'item', 'birch_pickaxe'), /Similar names: wooden_pickaxe, stone_pickaxe/);
+    assert.match(unknownName(registry, 'item', 'plank'), /oak_planks/);
+    assert.match(unknownName(registry, 'item', 'cobble'), /Similar names: cobblestone/);
+    assert.equal(unknownName(registry, 'item', 'zzqx'), 'Unknown item zzqx.');
+});
+
+test('gather digs the natural blocks that drop a requested item', () => {
+    assert.deepEqual(gatherTypes(registry, 'coal'), ['coal_ore', 'deepslate_coal_ore']);
+    assert.deepEqual(gatherTypes(registry, 'cobblestone'), ['cobblestone', 'stone']);
+    assert.deepEqual(gatherTypes(registry, 'flint'), ['gravel']);
+    assert.ok(gatherTypes(registry, 'dirt').includes('grass_block'));
+    assert.ok(!gatherTypes(registry, 'dirt').includes('farmland'));
+    assert.deepEqual(gatherTypes(registry, 'oak_log'), ['oak_log']);
+    assert.deepEqual(gatherTypes(registry, 'bread'), []);
+});

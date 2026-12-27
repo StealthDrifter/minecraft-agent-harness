@@ -1,4 +1,4 @@
-import { abortError, failWith, withFailureCode } from './failures.js';
+import { abortError, failWith, unknownName, withFailureCode } from './failures.js';
 import { item } from './observation.js';
 import { SMELT_MS, requireFunction, settleInventory, untilAbort } from './runtime.js';
 import { choice, coords, count, name } from './schema.js';
@@ -78,7 +78,8 @@ export function createCrafting(ctx) {
     }
     async function craftItems(active, itemName, want, signal, { keepTable = false } = {}) {
         const id = active.registry?.itemsByName[itemName]?.id;
-        if (id === undefined) throw withFailureCode(new Error(`Unknown item ${itemName}.`), 'validation');
+        if (id === undefined)
+            throw withFailureCode(new Error(unknownName(active.registry, 'item', itemName)), 'validation');
         const visible = b => requireFunction(perception, 'isBlockVisible')(active, b, 4);
         let table = requireFunction(world, 'getNearestBlocks')(active, 'crafting_table', 4, 8).find(visible) ?? null;
         let placedTable = null;
@@ -139,14 +140,34 @@ export function createCrafting(ctx) {
                             (v?.delta ?? [])
                                 .filter(d => d.count < 0)
                                 .reduce((n, d) => n + Math.min(haveOf(nameOf(d)), -d.count), 0);
-                        const r = [...variants].sort((p, q) => score(q) - score(p))[0];
+                        // On a tie (you have none of any variant) the plainest material wins: fewest words
+                        // in its name, then registry order (cobblestone over cobbled_deepslate, oak over cherry).
+                        const ins = v => (v?.delta ?? []).filter(d => d.count < 0);
+                        const plain = v => ins(v).reduce((n, d) => n + nameOf(d).split('_').length, 0);
+                        const idSum = v => ins(v).reduce((n, d) => n + d.id, 0);
+                        const r = [...variants].sort(
+                            (p, q) => score(q) - score(p) || plain(p) - plain(q) || idSum(p) - idSum(q),
+                        )[0];
+                        const used = new Set((r?.delta ?? []).map(d => d.id));
+                        // Other variants' materials that stand in for this one (blackstone for cobblestone).
+                        const alternatives = d =>
+                            [
+                                ...new Set(
+                                    variants.flatMap(v =>
+                                        (v.delta ?? [])
+                                            .filter(x => x.count === d.count && !used.has(x.id))
+                                            .map(x => nameOf(x)),
+                                    ),
+                                ),
+                            ].slice(0, 3);
                         const parts = (r?.delta ?? [])
                             .filter(d => d.count < 0)
-                            .map(d =>
-                                /_planks$/.test(nameOf(d)) && !haveOf(nameOf(d))
-                                    ? `${-d.count} planks of one wood type, e.g. oak_planks (you have none of ${nameOf(d)})`
-                                    : `${-d.count} ${nameOf(d)} (you have ${haveOf(nameOf(d))})`,
-                            );
+                            .map(d => {
+                                if (/_planks$/.test(nameOf(d)) && !haveOf(nameOf(d)))
+                                    return `${-d.count} planks of one wood type, e.g. oak_planks (you have none of ${nameOf(d)})`;
+                                const alt = haveOf(nameOf(d)) ? [] : alternatives(d);
+                                return `${-d.count} ${nameOf(d)}${alt.length ? ` (or ${alt.join(', ')})` : ''} (you have ${haveOf(nameOf(d))})`;
+                            });
                         if (parts.length)
                             needs = ` One craft takes ${parts.join(', ')} and gives ${r.result?.count ?? 1}.`;
                         if (steps.some(x => x.startsWith('crafted a crafting_table')))

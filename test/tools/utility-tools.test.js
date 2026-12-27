@@ -5,7 +5,9 @@ import * as perception from '../../src/skills/perception.js';
 import * as survival from '../../src/skills/survival.js';
 import { createGameTools, failureCode } from '../../src/tools/game-tools.js';
 import minecraftData from 'minecraft-data';
+import prismarineRecipe from 'prismarine-recipe';
 const registry = minecraftData('1.21.4');
+const { Recipe } = prismarineRecipe(registry);
 const key = p => `${p.x},${p.y},${p.z}`;
 
 function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, players } = {}) {
@@ -88,6 +90,7 @@ function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, pla
             log.push(`DIG ${n}`);
             counts[n] = (counts[n] ?? 0) + 1;
         },
+        recipesAll: id => Recipe.find(id, null),
         recipesFor: (id, _m, _n, table) => {
             const n = registry.items[id].name;
             if (n === 'crafting_table')
@@ -343,4 +346,14 @@ test('drop_item to: unknown player fails without dropping; nearby player gets a 
     assert.equal(r2.details.result.dropped, 3);
     assert.match(r2.details.result.status, /picked up/);
     assert.ok(w2.log.includes('TOSS 3 stick'));
+});
+
+test('craft shortfall names the plain material and its stand-ins when you have none of any', async () => {
+    const w = makeWorld([], { stick: 2, crafting_table: 1 });
+    const r = await w.run('craft', { item: 'stone_pickaxe', count: 1 });
+    assert.equal(failureCode(r), 'missing_item');
+    assert.match(
+        r.content[0].text,
+        /3 cobblestone \(or (cobbled_deepslate, blackstone|blackstone, cobbled_deepslate)\) \(you have 0\), 2 stick \(you have 2\)/,
+    );
 });
