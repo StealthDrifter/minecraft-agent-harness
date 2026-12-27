@@ -129,3 +129,18 @@ test('go_to into solid rock names the block', async () => {
     const r = await tool(b, skills, 'go_to').execute('id', { x: 6, y: 60, z: 0 }, new AbortController().signal);
     assert.match(parse(r).error, /inside solid stone/);
 });
+
+test('go_to aimed at a far spot inside the ground walks to the surface above it', async () => {
+    const b = bot((x, y, z) => y <= 63 + (x >= 20 ? 4 : 0), [0.5, 64, 0.5]);
+    let went;
+    const skills = {
+        goToPosition: async (_b, x, y, z) => {
+            went = { x, y, z };
+            return true;
+        },
+    };
+    const r = await tool(b, skills, 'go_to').execute('id', { x: 30, y: 60, z: 0 }, new AbortController().signal);
+    assert.equal(r.isError, undefined, r.content[0].text);
+    assert.deepEqual(went, { x: 30, y: 68, z: 0 });
+    assert.match(parse(r).result.note, /inside the ground there.*surface at y=68/);
+});

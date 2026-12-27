@@ -1,5 +1,5 @@
 import { abortError, failWith, withFailureCode } from './failures.js';
-import { DOORISH, doorOpen, fmtDrop, guardBuiltBlocks } from './guards.js';
+import { DOORISH, NATURAL_TERRAIN, doorOpen, fmtDrop, guardBuiltBlocks } from './guards.js';
 import { actionBoundaries, allowedGameMode, flyCooperatively, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, number } from './schema.js';
 
@@ -69,12 +69,42 @@ export function createMovement(ctx) {
         }
         return active.entity.position.distanceTo(p) > 0.4;
     }
+    // Feet height of the first open spot (solid below, two free blocks) above a target that sits inside
+    // natural ground more than 8 blocks away, searching up to 32 blocks; null otherwise or when the column is unknown.
+    function surfaceAbove(active, t) {
+        const x = Math.floor(t.x),
+            z = Math.floor(t.z),
+            y0 = Math.floor(t.y);
+        const cell = y =>
+            active.blockAt?.(
+                active.entity.position
+                    .offset(x - active.entity.position.x, y - active.entity.position.y, z - active.entity.position.z)
+                    .floored(),
+            );
+        const solid = b => b?.boundingBox === 'block';
+        // Close by, digging down to the spot is a reasonable intent; far off it is a guessed height.
+        const me = active.entity.position;
+        if (Math.hypot(t.x - me.x, t.z - me.z) <= 8) return null;
+        const start = cell(y0);
+        if (!solid(start) || !NATURAL_TERRAIN.test(start.name)) return null;
+        for (let y = y0 + 1; y <= y0 + 32; y++) {
+            const feet = cell(y),
+                head = cell(y + 1);
+            if (!feet || !head) return null;
+            if (!solid(feet) && !solid(head) && solid(cell(y - 1)) && !/water|lava/.test(feet.name)) return y;
+        }
+        return null;
+    }
     add(
         'go_to',
-        'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.',
+        'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. Failures explain why and suggest a next step.',
         { ...coords, distance: number(0.5, 8) },
-        async (a, { bot: active, signal }) => {
-            const tolerance = a.distance ?? 2;
+        async (asked, { bot: active, signal }) => {
+            const tolerance = asked.distance ?? 2;
+            // A target buried in natural ground (a guessed height) is taken to mean "that spot on the map":
+            // walk to the surface above it instead of searching for a dig route down to it.
+            const surface = surfaceAbove(active, asked);
+            const a = surface == null ? asked : { ...asked, y: surface };
             // Stranded on a tree top (spawned there, or left there after chopping): get down first.
             if (a.y < active.entity.position.y - 2) await leaveCanopy(active, signal);
             const t0 = Date.now();
@@ -99,6 +129,11 @@ export function createMovement(ctx) {
             const round = v => Math.round(v * 100) / 100;
             const facts = {
                 target: { x: a.x, y: a.y, z: a.z },
+                ...(surface == null
+                    ? {}
+                    : {
+                          note: `y=${asked.y} is inside the ground there, so this went to the surface at y=${surface}.`,
+                      }),
                 tolerance,
                 acceptedWithin: tolerance + 1,
                 stoppedAt: p ? { x: round(p.x), y: round(p.y), z: round(p.z) } : null,

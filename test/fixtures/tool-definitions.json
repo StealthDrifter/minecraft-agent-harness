@@ -51,7 +51,7 @@
     {
       "name": "go_to",
       "label": "go to",
-      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.",
+      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. Failures explain why and suggest a next step.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1354,7 +1354,7 @@
     {
       "name": "go_to",
       "label": "go to",
-      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.",
+      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. Failures explain why and suggest a next step.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2696,7 +2696,7 @@
     {
       "name": "go_to",
       "label": "go to",
-      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. Failures explain why and suggest a next step.",
+      "description": "Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. Failures explain why and suggest a next step.",
       "parameters": {
         "type": "object",
         "properties": {
