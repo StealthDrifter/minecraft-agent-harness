@@ -2,7 +2,29 @@ import { abortError } from './failures.js';
 import { DOORISH, doorOpen } from './guards.js';
 import { requireFunction } from './runtime.js';
 
-const position = v => v && { x: v.x, y: v.y, z: v.z };
+const r1 = n => Math.round(n * 10) / 10;
+const position = v => v && { x: r1(v.x), y: r1(v.y), z: r1(v.z) };
+
+// Minecraft ticks are hard to read; say the phase and how long it lasts in real time (20 ticks a second).
+export function daylight(t) {
+    const tick = ((t % 24000) + 24000) % 24000;
+    const phases = [
+        [0, 12000, 'day'],
+        [12000, 13000, 'sunset'],
+        [13000, 23000, 'night'],
+        [23000, 24000, 'sunrise'],
+    ];
+    const [, end, phase] = phases.find(([from, to]) => tick >= from && tick < to);
+    const next = { day: 'sunset', sunset: 'night', night: 'sunrise', sunrise: 'day' }[phase];
+    const minutes = Math.max(1, Math.round((end - tick) / 20 / 60));
+    return `${phase}; ${next} in about ${minutes} min`;
+}
+
+function standingOn(bot) {
+    const p = bot.entity?.position;
+    const b = p && bot.blockAt?.(p.offset(0, -0.5, 0));
+    return b && b.name !== 'air' ? b.name : null;
+}
 
 export const item = i => i && { name: i.name, count: i.count, slot: i.slot };
 
@@ -22,14 +44,28 @@ export function createObservation({ bot, perception, world, captureFrame, mailbo
         if (!Number.isFinite(range) || range < 1 || range > 64) throw new Error('Observation range must be 1..64.');
         const visibleBlock = requireFunction(perception, 'isBlockVisible');
         const visibleEntity = requireFunction(perception, 'isEntityVisible');
-        const blocks = requireFunction(world, 'getNearestBlocks')(bot, block || null, range, 128)
-            .filter(b => visibleBlock(bot, b, range))
-            .slice(0, 64)
-            .map(b => ({
-                name: b.name,
-                position: position(b.position),
-                ...(DOORISH.test(b.name) ? { open: doorOpen(b) } : {}),
-            }));
+        // Grouped by type: a flat list of the nearest blocks is almost all ground underfoot,
+        // which hides the trees, ores and buildings a few blocks away.
+        const me = bot.entity.position;
+        const groups = new Map();
+        for (const b of requireFunction(world, 'getNearestBlocks')(bot, block || null, range, 400)) {
+            if (!b || !visibleBlock(bot, b, range)) continue;
+            const doorish = DOORISH.test(b.name);
+            // A search for one block type lists each one found; a general look groups them.
+            const key = doorish || block ? `${b.name}@${b.position}` : b.name;
+            const d = Math.round(b.position.offset(0.5, 0.5, 0.5).distanceTo(me) * 10) / 10;
+            const g = groups.get(key);
+            if (g) g.seen++;
+            else
+                groups.set(key, {
+                    name: b.name,
+                    seen: 1,
+                    nearest: position(b.position),
+                    distance: d,
+                    ...(doorish ? { open: doorOpen(b) } : {}),
+                });
+        }
+        const blocks = [...groups.values()].sort((p, q) => p.distance - q.distance).slice(0, 24);
         const entities = Object.values(bot.entities)
             .filter(e => visibleEntity(bot, e, range))
             .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
@@ -56,6 +92,8 @@ export function createObservation({ bot, perception, world, captureFrame, mailbo
             ...(bot.isSleeping ? { inBed: true } : {}),
             gameMode: bot.game?.gameMode,
             timeOfDay: bot.time?.timeOfDay,
+            ...(Number.isFinite(bot.time?.timeOfDay) ? { daylight: daylight(bot.time.timeOfDay) } : {}),
+            ...(standingOn(bot) ? { standingOn: standingOn(bot) } : {}),
             raining: bot.isRaining,
             inventory: inventory(bot),
             blocks,

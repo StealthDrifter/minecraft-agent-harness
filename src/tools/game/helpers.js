@@ -204,13 +204,17 @@ export function createHelpers(ctx) {
         };
         signal?.addEventListener('abort', onAbort, { once: true });
         let pathError = null;
+        // Budget the search by distance: a block a few steps away that cannot be reached in a few
+        // seconds is boxed in (e.g. leaves inside a tree), and waiting 40s for it stalls whole builds.
+        const far = active.entity.position.distanceTo(b.position.offset(0.5, 0.5, 0.5));
+        const budget = Math.min(40000, Math.max(8000, far * 1500));
         try {
             active.pathfinder.setMovements(new Movements(active));
             try {
                 await withDeadline(
                     active,
                     active.pathfinder.goto(new goals.GoalLookAtBlock(b.position, active.world, { reach: 4 })),
-                    40000,
+                    budget,
                 );
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -219,7 +223,7 @@ export function createHelpers(ctx) {
                     await withDeadline(
                         active,
                         active.pathfinder.goto(new goals.GoalNear(b.position.x, b.position.y, b.position.z, 2)),
-                        15000,
+                        Math.min(15000, budget / 2),
                     );
                 } catch {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');

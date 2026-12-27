@@ -180,6 +180,7 @@ export async function startAgent(settings, options = {}) {
     // Recent operator orders stay in every observation so a command is not lost to history drift,
     // death or respawn. A newer order replaces conflicting older ones; the model judges conflicts.
     const operatorOrders = [];
+    let lastSaid = null;
     const ORDER_TTL_MS = 3600000;
     const orderLines = () => {
         const now = Date.now();
@@ -187,22 +188,17 @@ export async function startAgent(settings, options = {}) {
         return operatorOrders.map(o => ({ from: o.from, order: o.text, secondsAgo: Math.round((now - o.at) / 1000) }));
     };
     const pendingMessages = [];
-    const lastInterruptBy = new Map();
     const notifyMessage = (from, text) => {
         pendingMessages.push({ from, text: text.length > 200 ? `${text.slice(0, 200)}...` : text });
         if (pendingMessages.length > 10) pendingMessages.shift();
+        // A teammate's message waits for the end of the current action instead of cancelling it:
+        // interrupting work for every message turned short exchanges into lost gathers and builds.
         record('message_received', { from, text });
-        const active = actionRunner.status.active;
-        const now = Date.now();
-        if (active && now - (lastInterruptBy.get(from) ?? 0) > 15000) {
-            lastInterruptBy.set(from, now);
-            actionRunner.interrupt(`Interrupted: private message from ${from}`);
-        }
     };
     const messageAlert = () => {
         if (!pendingMessages.length) return null;
         const lines = pendingMessages.splice(0).map(m => `${m.from}: "${m.text}"`);
-        return `NEW PRIVATE MESSAGE${lines.length > 1 ? 'S' : ''} (also in read_dms): ${lines.join(' | ')}. Answer it with send_dm (a short reply is enough), then continue your work.`;
+        return `NEW PRIVATE MESSAGE${lines.length > 1 ? 'S' : ''} (also in read_dms): ${lines.join(' | ')}. Reply with send_dm if it asks you something or changes the plan, then continue your work.`;
     };
     process.once('SIGINT', () => void finish('operator_stop'));
     process.once('SIGTERM', () => void finish('operator_stop'));
@@ -448,7 +444,15 @@ export async function startAgent(settings, options = {}) {
                 );
             lowOxygen = low;
         });
-        bot.on('diggingCompleted', block => record('dig', { block: block.name, position: block.position }));
+        // diggingCompleted reports the block after it broke (air), so name it before digging starts.
+        const dig = bot.dig.bind(bot);
+        bot.dig = async (block, ...rest) => {
+            const name = block?.name;
+            const position = block?.position;
+            const result = await dig(block, ...rest);
+            record('dig', { block: name, position });
+            return result;
+        };
         bot.on('blockPlaced', (_old, block) => record('place', { block: block.name, position: block.position }));
         const { Camera } = withImages ? await import('./vision/camera.js') : {};
         if (withImages)
@@ -512,15 +516,44 @@ export async function startAgent(settings, options = {}) {
             return formatHitAlert(unseen, bot.health);
         };
         const alerts = () => [hitAlert(), messageAlert()].filter(Boolean).join('\n') || null;
+        // What each teammate is doing, from the status file its own process writes every few seconds.
+        // Fresh files only: an agent that stopped or crashed drops out rather than showing stale plans.
+        const teamView = () => {
+            const me = bot.entity?.position;
+            const out = [];
+            for (const peer of peers) {
+                try {
+                    const file = path.join(path.dirname(root), peer, 'runtime-status.json');
+                    if (!existsSync(file)) continue;
+                    const st = JSON.parse(readFileSync(file, 'utf8'));
+                    if (Date.now() - Date.parse(st.at) > 20000 || !st.position) continue;
+                    const p = st.position;
+                    out.push({
+                        name: peer,
+                        position: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) },
+                        ...(me ? { distance: Math.round(Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z)) } : {}),
+                        ...(st.action ? { action: st.action } : {}),
+                        ...(st.said && Date.now() - Date.parse(st.saidAt) < 300000
+                            ? { lastSaid: st.said, saidSecondsAgo: Math.round((Date.now() - Date.parse(st.saidAt)) / 1000) }
+                            : {}),
+                    });
+                } catch {
+                    // A half-written or unreadable file just leaves that teammate out this time.
+                }
+            }
+            return out;
+        };
         const observe = async options => {
             const current = await observeWorld(options);
             const alert = hitAlert();
             const orders = team ? orderLines() : [];
             const leftView = viewLog.drain();
+            const teammates = team ? teamView() : [];
             const state = {
                 ...(alert ? { alert } : {}),
                 ...(orders.length ? { operatorOrders: orders } : {}),
                 ...(leftView.length ? { leftView } : {}),
+                ...(teammates.length ? { teammates } : {}),
                 ...current.state,
             };
             if (team) {
@@ -732,7 +765,10 @@ export async function startAgent(settings, options = {}) {
                 options.onActivity?.(activityLine(event));
             },
             onModelMessage: message => record('model_message', { message }),
-            onText: text => options.onActivity?.(`"${text.replace(/\s+/g, ' ').slice(0, 300)}"`),
+            onText: text => {
+                lastSaid = { text: text.replace(/\s+/g, ' ').slice(0, 160), at: Date.now() };
+                options.onActivity?.(`"${text.replace(/\s+/g, ' ').slice(0, 300)}"`);
+            },
             onModelError: message => options.onActivity?.(`model error, will retry: ${message.slice(0, 300)}`),
             onFatal: message => void finish('model_error', { message: `Model request failed: ${message}` }),
             onEventsDelivered: ({ events }) =>
@@ -755,7 +791,10 @@ export async function startAgent(settings, options = {}) {
                 if (closing) return;
                 try {
                     checkpoint();
-                    atom(path.join(root, 'runtime-status.json'), runtimeStatus(runner, actionRunner, bot));
+                    atom(path.join(root, 'runtime-status.json'), {
+                        ...runtimeStatus(runner, actionRunner, bot),
+                        ...(lastSaid ? { said: lastSaid.text, saidAt: new Date(lastSaid.at).toISOString() } : {}),
+                    });
                 } catch {
                     void finish('checkpoint_error');
                 }

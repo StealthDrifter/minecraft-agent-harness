@@ -1,7 +1,7 @@
 import { abortError, failWith, failureCode, failureFacts, withFailureCode } from './failures.js';
 import { NATURAL_TERRAIN, guardBuiltBlocks } from './guards.js';
 import { PLACE_LINE_MS, PLACE_MS, untilAbort } from './runtime.js';
-import { choice, coords, integer, name } from './schema.js';
+import { choice, coords, integer, name, object } from './schema.js';
 
 export function createBuilding(ctx) {
     const {
@@ -404,6 +404,151 @@ export function createBuilding(ctx) {
             return summary;
         },
         { ...body, required: ['block', 'x', 'y', 'z', 'axis', 'count'] },
+    );
+    add(
+        'place_box',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural ground and leaves are cleared). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        {
+            block: name,
+            x1: coords.x,
+            y1: coords.y,
+            z1: coords.z,
+            x2: coords.x,
+            y2: coords.y,
+            z2: coords.z,
+            shape: choice(['walls', 'hollow', 'solid']),
+            leave_open: { type: 'array', minItems: 0, maxItems: 16, items: object(coords) },
+        },
+        async (a, { bot: active, signal, deadline }) => {
+            const lo = k => Math.min(a[`${k}1`], a[`${k}2`]),
+                hi = k => Math.max(a[`${k}1`], a[`${k}2`]);
+            const [x0, y0, z0, x1, y1, z1] = [lo('x'), lo('y'), lo('z'), hi('x'), hi('y'), hi('z')];
+            const open = new Set((a.leave_open ?? []).map(cellKey));
+            const cells = [];
+            for (let y = y0; y <= y1; y++)
+                for (let x = x0; x <= x1; x++)
+                    for (let z = z0; z <= z1; z++) {
+                        const side = x === x0 || x === x1 || z === z0 || z === z1;
+                        const cap = y === y0 || y === y1;
+                        if (a.shape === 'walls' && !side) continue;
+                        if (a.shape === 'hollow' && !side && !cap) continue;
+                        if (!open.has(cellKey({ x, y, z }))) cells.push({ x, y, z });
+                    }
+            if (cells.length > 160)
+                throw failWith(
+                    'validation',
+                    `That box has ${cells.length} cells to fill; the limit is 160 per call. Split it into smaller boxes (e.g. one wall or a few layers at a time).`,
+                    { cells: cells.length },
+                );
+            // Cells holding something place() will not clear (logs, built blocks, chests...) are left
+            // alone up front and reported, instead of costing a slow failed attempt each.
+            const obstructed = [];
+            for (let i = cells.length - 1; i >= 0; i--) {
+                const b = at(active, cells[i].x, cells[i].y, cells[i].z);
+                if (b && b.name !== a.block && !replaceable.includes(b.name) && !NATURAL_TERRAIN.test(b.name)) {
+                    obstructed.push({ at: cells[i], block: b.name });
+                    cells.splice(i, 1);
+                }
+            }
+            if (obstructed.length && obstructed.length * 2 > obstructed.length + cells.length)
+                throw failWith(
+                    'occupied_target',
+                    `${obstructed.length} of the box's ${obstructed.length + cells.length} cells already hold other blocks (${[...new Set(obstructed.map(o => o.block))].slice(0, 4).join(', ')}). Build on a clear site, or break those first.`,
+                    { obstructed: obstructed.slice(0, 8) },
+                );
+            const end = Number.isFinite(deadline) ? deadline : Date.now() + PLACE_LINE_MS;
+            const softEnd = end - Math.min(PLACE_MS / 2, (end - Date.now()) / 3);
+            const done = new Set(),
+                present = new Set(),
+                failures = new Map();
+            let stopped = null;
+            // Several passes: a cell with no support yet may get one from a neighbour placed later in the pass.
+            for (let pass = 0; pass < 3 && !stopped; pass++) {
+                let progress = false;
+                for (let y = y0; y <= y1 && !stopped; y++) {
+                    const layer = cells.filter(c => c.y === y && !done.has(cellKey(c)) && !present.has(cellKey(c)));
+                    while (layer.length && !stopped) {
+                        if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                        if (Date.now() > softEnd) {
+                            stopped = 'time';
+                            break;
+                        }
+                        const me = active.entity.position;
+                        layer.sort(
+                            (p, q) =>
+                                Math.hypot(p.x + 0.5 - me.x, p.z + 0.5 - me.z) -
+                                Math.hypot(q.x + 0.5 - me.x, q.z + 0.5 - me.z),
+                        );
+                        const cell = layer.shift(),
+                            k = cellKey(cell);
+                        // One slow cell must not run into the action deadline and lose the whole report.
+                        const cellStop = new AbortController();
+                        const forward = () => cellStop.abort(signal.reason);
+                        signal?.addEventListener('abort', forward, { once: true });
+                        const timer = setTimeout(
+                            () => cellStop.abort(abortError('place_box time limit')),
+                            Math.max(0, end - 4000 - Date.now()),
+                        );
+                        try {
+                            const r = await placeBlock(active, { block: a.block, ...cell }, cellStop.signal);
+                            (r.alreadyPresent ? present : done).add(k);
+                            failures.delete(k);
+                            progress = true;
+                        } catch (error) {
+                            if (signal?.aborted) throw error;
+                            if (cellStop.signal.aborted) {
+                                stopped = 'time';
+                                break;
+                            }
+                            if (error?.name === 'AbortError') throw error;
+                            const code = failureCode(error);
+                            failures.set(k, {
+                                at: cell,
+                                code,
+                                reason: (failureFacts.get(error) ?? {}).reason ?? String(error?.message ?? error),
+                            });
+                            if (code === 'missing_item') stopped = 'out_of_blocks';
+                        } finally {
+                            clearTimeout(timer);
+                            signal?.removeEventListener('abort', forward);
+                        }
+                    }
+                }
+                if (!progress || !failures.size) break;
+            }
+            const left = cells.length - done.size - present.size;
+            const summary = {
+                box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
+                cells: cells.length,
+                ...(obstructed.length
+                    ? { obstructedCount: obstructed.length, obstructed: obstructed.slice(0, 6) }
+                    : {}),
+                placedCount: done.size,
+                alreadyThere: present.size,
+                remaining: left,
+                ...(failures.size
+                    ? {
+                          failedCount: failures.size,
+                          failures: [...failures.values()].slice(0, 6),
+                      }
+                    : {}),
+                ...(stopped === 'out_of_blocks'
+                    ? { stopped: `out of ${a.block}`, need: left, next: `get ${left} more ${a.block}, then place_box again` }
+                    : stopped === 'time'
+                      ? { stopped: 'time limit', next: 'call place_box again with the same box to continue' }
+                      : {}),
+            };
+            if (!done.size && !present.size && left && stopped !== 'time')
+                throw failWith(
+                    stopped === 'out_of_blocks' ? 'missing_item' : 'action_failed',
+                    stopped === 'out_of_blocks'
+                        ? `You have no ${a.block}. Get ${left} first.`
+                        : `Placed nothing; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`,
+                    summary,
+                );
+            return summary;
+        },
+        { ...body, required: ['block', 'x1', 'y1', 'z1', 'x2', 'y2', 'z2', 'shape'] },
     );
     return { placeBlock };
 }

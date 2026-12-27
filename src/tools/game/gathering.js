@@ -23,7 +23,11 @@ export function createGathering(ctx) {
         'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you; may dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
             ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.',
         { block: name, count, near: object(coords) },
-        async (a, { bot: active, signal }) => {
+        async (a, { bot: active, signal, deadline }) => {
+            const skippedHere = (entry, now) =>
+                Boolean(entry) &&
+                entry.until > now &&
+                (!entry.from || entry.from.distanceTo(active.entity.position) < 8);
             const counts = () =>
                 Object.fromEntries(
                     [...new Set(active.inventory.items().map(i => i.name))].map(n => [
@@ -85,17 +89,39 @@ export function createGathering(ctx) {
                             { near, stoppedAt: { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) } },
                         );
                 }
-                while (mined < a.count && misses < 5 && Date.now() - started < 100000) {
+                // Stop early enough to collect drops and report before the action deadline cuts the call off.
+                const stopAt = Math.min(started + 100000, (deadline ?? Infinity) - 15000);
+                while (mined < a.count && misses < 5 && Date.now() < stopAt) {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const now = Date.now();
                     const target = requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
                         b =>
                             b.diggable !== false &&
                             (!near || dNear(b.position) <= NEAR_R) &&
-                            !((skip.get(`${b.name}@${posKey(b.position)}`) ?? 0) > now),
+                            !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now),
                     );
                     if (!target) break;
-                    const outcome = await mineOne(active, target, Movements, goals, signal);
+                    const blockStop = new AbortController();
+                    const forward = () => blockStop.abort(signal.reason);
+                    signal?.addEventListener('abort', forward, { once: true });
+                    // (Node fires an over-long or infinite setTimeout at once, so only arm it for a real deadline.)
+                    const timer = Number.isFinite(deadline)
+                        ? setTimeout(
+                              () => blockStop.abort(abortError('gather time limit')),
+                              Math.max(0, deadline - 14000 - Date.now()),
+                          )
+                        : null;
+                    let outcome;
+                    try {
+                        outcome = await mineOne(active, target, Movements, goals, blockStop.signal);
+                    } catch (error) {
+                        if (signal?.aborted || !blockStop.signal.aborted) throw error;
+                        break;
+                    } finally {
+                        clearTimeout(timer);
+                        signal?.removeEventListener('abort', forward);
+                    }
+                    if (blockStop.signal.aborted && !signal?.aborted) break;
                     if (outcome === true) {
                         minedAt.push(target.position.clone());
                         mined++;
@@ -104,7 +130,11 @@ export function createGathering(ctx) {
                     }
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const { x, y, z } = target.position;
-                    skip.set(`${target.name}@${posKey(target.position)}`, now + 600000);
+                    // Unreachable from here is not unreachable: the skip lapses once you move away or after a while.
+                    skip.set(`${target.name}@${posKey(target.position)}`, {
+                        until: now + 180000,
+                        from: active.entity.position.clone(),
+                    });
                     skipped.push({ at: { x, y, z }, block: target.name, code: outcome.code, reason: outcome.reason });
                     misses++;
                     if (outcome.code === 'missing_item') {
@@ -123,16 +153,23 @@ export function createGathering(ctx) {
                         `Mined no ${a.block}. Tried ${skipped.length} block(s): ${skipped.map(s => `${s.at.x},${s.at.y},${s.at.z} ${s.reason}`).join('; ')}.` +
                             (code === 'missing_item'
                                 ? ''
-                                : ' Those are skipped for 10 minutes; call gather again to try others, or go_to a different area first.'),
+                                : ' From where you are now those are skipped for 3 minutes; call gather again to try others, or move somewhere else and they can be tried again.'),
                         { tried: skipped.slice(0, 6) },
                     );
                 }
                 const far = requireFunction(world, 'getNearestBlocks')(active, types, 256, 1)[0];
                 const p = active.entity.position;
+                const nowMs = Date.now();
+                const passed = requireFunction(world, 'getNearestBlocks')(active, types, 64, 64).filter(b =>
+                    skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), nowMs),
+                ).length;
+                const skipNote = passed
+                    ? ` ${passed} ${a.block} nearby failed earlier from where you stand and are skipped for now; move a few blocks (go_to) and they will be tried again.`
+                    : '';
                 if (near)
                     throw failWith(
                         'not_found',
-                        `No reachable ${a.block} within ${NEAR_R} blocks of ${near.x},${near.y},${near.z} (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}). It may be gone, out of view or buried.` +
+                        `No reachable ${a.block} within ${NEAR_R} blocks of ${near.x},${near.y},${near.z} (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}). It may be gone, out of view or buried.${skipNote}` +
                             (far
                                 ? ` Nearest ${far.name} you can see is at ${far.position.x},${far.position.y},${far.position.z} (${Math.round(p.distanceTo(far.position))} blocks away).`
                                 : ''),
@@ -141,12 +178,15 @@ export function createGathering(ctx) {
                 throw failWith(
                     'not_found',
                     far
-                        ? `No reachable ${a.block} within 64 blocks. Nearest seen is ${far.name} at ${far.position.x},${far.position.y},${far.position.z} (${Math.round(p.distanceTo(far.position))} blocks away): go_to near it, then gather again.`
+                        ? `No reachable ${a.block} within 64 blocks. Nearest seen is ${far.name} at ${far.position.x},${far.position.y},${far.position.z} (${Math.round(p.distanceTo(far.position))} blocks away): go_to near it, then gather again.${skipNote}`
                         : `No ${a.block} in the loaded world around you (256 blocks). Explore in a new direction with go_to, then gather again.`,
                     far ? { nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : {},
                 );
             }
-            if (!signal?.aborted) await sweepDrops(active, minedAt, goals, signal);
+            if (!signal?.aborted)
+                await sweepDrops(active, minedAt, goals, signal, {
+                    ms: Math.max(1000, Math.min(10000, (deadline ?? Infinity) - Date.now() - 4000)),
+                });
             await settleInventory(active);
             const after = counts();
             const gained = Object.keys(after).some(n => (after[n] ?? 0) > (before[n] ?? 0));
@@ -207,7 +247,20 @@ export function createGathering(ctx) {
                 reason: `needs a better tool to harvest ${fresh.name} (e.g. a wooden pickaxe for stone)`,
             };
         }
-        await untilAbort(active.dig(fresh, true), signal);
+        try {
+            await untilAbort(active.dig(fresh, true), signal);
+        } catch (error) {
+            if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+            // Mineflayer aborts a dig when the block changes under it, e.g. another player broke it first.
+            const now = active.blockAt(pos);
+            return {
+                code: 'action_failed',
+                reason:
+                    now && now.name !== fresh.name
+                        ? `changed to ${now.name} while mining (someone else may have broken it)`
+                        : `mining stopped: ${String(error?.message ?? error).slice(0, 80)}`,
+            };
+        }
         await pickupDrops(active, pos, goals, signal);
         return true;
     }
@@ -335,7 +388,7 @@ export function createGathering(ctx) {
     const AREA_MAX = 96;
     add(
         'break_area',
-        'Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~3 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.',
+        'Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~2 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.',
         {
             x1: coords.x,
             y1: coords.y,
@@ -372,7 +425,7 @@ export function createGathering(ctx) {
             };
             const empty = n => !n || /^(air|cave_air|void_air)$/.test(n);
             const before = counts(),
-                until = Date.now() + 180000,
+                until = Math.min(Date.now() + 180000, (ctx.deadline ?? Infinity) - 8000),
                 todo = [],
                 skipped = [],
                 byBlock = {};

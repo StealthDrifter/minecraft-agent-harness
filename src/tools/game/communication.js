@@ -11,10 +11,16 @@ export function createCommunication(ctx) {
             'send_dm',
             whisperPlayers
                 ? 'Send a private message to a player who is online (delivered in game as a whisper, /tell). No handshake or required reply.'
-                : 'Send a private asynchronous message as yourself. No handshake, interruption or required reply.',
+                : 'Send a private asynchronous message as yourself to one agent, or to "all" for every teammate at once. No handshake, interruption or required reply.',
             { to: peer, text: text(whisperPlayers ? 256 : 2000) },
             a => {
                 const lower = a.to.toLowerCase();
+                if (!whisperPlayers && lower === 'all') {
+                    if (!a.text.trim()) throw new Error('Message must not be blank.');
+                    const recipients = peers.filter(p => p.toLowerCase() !== bot.username.toLowerCase());
+                    if (!recipients.length) throw new Error('You have no teammates to message.');
+                    return { sent: true, recipients, ids: recipients.map(r => mailbox.sendDM(r, a.text)) };
+                }
                 const player = whisperPlayers
                     ? Object.keys(bot.players ?? {}).find(p => p.toLowerCase() === lower)
                     : undefined;

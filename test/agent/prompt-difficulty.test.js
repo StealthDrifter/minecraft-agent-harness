@@ -59,7 +59,7 @@ test('team prompt covers current orders, DM replies, waiting and non-busywork id
         publicStatusUpdates: true,
     });
     assert.match(prompt, /operatorOrders/);
-    assert.match(prompt, /expects a short send_dm reply/);
+    assert.match(prompt, /acknowledgements need no reply/);
     assert.match(prompt, /call wait/);
     assert.match(
         prompt,

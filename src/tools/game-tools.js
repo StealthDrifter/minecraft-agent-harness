@@ -59,6 +59,7 @@ const TOOL_ORDER = [
     'break_area',
     'place',
     'place_line',
+    'place_box',
     'inspect_block',
     'door',
     'go_through_door',

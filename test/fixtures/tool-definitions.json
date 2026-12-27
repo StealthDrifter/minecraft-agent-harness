@@ -274,7 +274,7 @@
     {
       "name": "break_area",
       "label": "break area",
-      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~3 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
+      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~2 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -425,6 +425,107 @@
           "z",
           "axis",
           "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_box",
+      "label": "place box",
+      "description": "Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape \"walls\" builds the four side walls (no floor or roof), e.g. the walls of a house; \"hollow\" adds a floor and roof; \"solid\" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural ground and leaves are cleared). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "x1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y1": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "x2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y2": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "walls",
+              "hollow",
+              "solid"
+            ]
+          },
+          "leave_open": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -64,
+                  "maximum": 319
+                },
+                "z": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [
+          "block",
+          "x1",
+          "y1",
+          "z1",
+          "x2",
+          "y2",
+          "z2",
+          "shape"
         ],
         "additionalProperties": false
       }
@@ -1512,7 +1613,7 @@
     {
       "name": "break_area",
       "label": "break area",
-      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~3 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
+      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~2 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1663,6 +1764,107 @@
           "z",
           "axis",
           "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_box",
+      "label": "place box",
+      "description": "Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape \"walls\" builds the four side walls (no floor or roof), e.g. the walls of a house; \"hollow\" adds a floor and roof; \"solid\" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural ground and leaves are cleared). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "x1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y1": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "x2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y2": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "walls",
+              "hollow",
+              "solid"
+            ]
+          },
+          "leave_open": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -64,
+                  "maximum": 319
+                },
+                "z": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [
+          "block",
+          "x1",
+          "y1",
+          "z1",
+          "x2",
+          "y2",
+          "z2",
+          "shape"
         ],
         "additionalProperties": false
       }
@@ -2750,7 +2952,7 @@
     {
       "name": "break_area",
       "label": "break area",
-      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~3 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
+      "description": "Break every block in a box from (x1,y1,z1) to (x2,y2,z2), up to 96 blocks, e.g. a 1x2x16 tunnel, a 3x3x3 room, or one step of a staircase. Works the nearest column first, top block down, walking within reach as needed (it never steps off a drop of more than 3 blocks), then picks up the drops. Skips air, liquids, unbreakable blocks, blocks you lack the tool to harvest, and the block holding you up over a drop; also skips built blocks (planks, bricks, glass, redstone...) unless include_built is true. Up to ~2 minutes per call; reports what it broke, what it picked up and why anything was skipped. Safe way down: a staircase, breaking the 1-wide, 3-high slice one block forward and one block lower each step, then stepping into it.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2901,6 +3103,107 @@
           "z",
           "axis",
           "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_box",
+      "label": "place box",
+      "description": "Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape \"walls\" builds the four side walls (no floor or roof), e.g. the walls of a house; \"hollow\" adds a floor and roof; \"solid\" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural ground and leaves are cleared). Pick a clear, flat site: y1 is usually the ground level you stand on. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "x1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y1": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z1": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "x2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "y2": {
+            "type": "integer",
+            "minimum": -64,
+            "maximum": 319
+          },
+          "z2": {
+            "type": "integer",
+            "minimum": -29999999,
+            "maximum": 29999999
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "walls",
+              "hollow",
+              "solid"
+            ]
+          },
+          "leave_open": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -64,
+                  "maximum": 319
+                },
+                "z": {
+                  "type": "integer",
+                  "minimum": -29999999,
+                  "maximum": 29999999
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120000
+          }
+        },
+        "required": [
+          "block",
+          "x1",
+          "y1",
+          "z1",
+          "x2",
+          "y2",
+          "z2",
+          "shape"
         ],
         "additionalProperties": false
       }

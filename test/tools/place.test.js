@@ -324,3 +324,52 @@ test('place_line margin follows the real action deadline (timeout_ms)', async ()
         Date.now = realNow;
     }
 });
+test('place_box walls: builds only the side cells bottom-up, leaves leave_open cells empty, skips present ones', async () => {
+    const w = makeWorld([...floor, [2, -60, 2, 'oak_planks']], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -59,
+        z2: 2,
+        shape: 'walls',
+        leave_open: [{ x: 1, y: -60, z: 0 }],
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    const res = r.details.result;
+    assert.equal(res.cells, 15); // 8 side cells per layer x 2 layers, minus the doorway cell
+    assert.equal(res.alreadyThere, 1);
+    assert.equal(res.placedCount, 14);
+    assert.equal(res.remaining, 0);
+    assert.equal(w.cells.get('1,-60,1'), undefined, 'interior stays empty');
+    assert.equal(w.cells.get('1,-60,0'), undefined, 'doorway stays empty');
+    const order = w.placed.filter(p => p.endsWith(',-60,0') || p.includes(',-59,'));
+    assert.ok(order.findIndex(p => p.includes(',-59,')) > w.placed.findIndex(p => p.includes(',-60,')));
+});
+test('place_box refuses boxes over 160 cells with a hint to split', async () => {
+    const w = makeWorld(floor);
+    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 9, y2: -59, z2: 9, shape: 'solid' });
+    assert.equal(failureCode(r), 'validation');
+    assert.match(r.content[0].text, /Split it/);
+});
+test('place_box stops when out of the block and reports how many are still needed', async () => {
+    const w = makeWorld(floor, { item: false, mode: 'survival' });
+    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 1, y2: -60, z2: 1, shape: 'solid' });
+    assert.equal(failureCode(r), 'missing_item', JSON.stringify(r.details).slice(0, 400));
+    assert.equal(r.details.facts.need, 4);
+});
+test('place_box leaves cells holding logs alone and refuses a box that is mostly obstructed', async () => {
+    const w = makeWorld([...floor, [0, -60, 0, 'oak_log']], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 2, y2: -60, z2: 0, shape: 'solid' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 500));
+    assert.equal(r.details.result.obstructedCount, 1);
+    assert.equal(r.details.result.placedCount, 2);
+    assert.equal(w.cells.get('0,-60,0'), 'oak_log');
+    const logs = [0, 1, 2].map(x => [x, -60, 3, 'oak_log']);
+    const v = makeWorld([...floor, ...logs], { at: [-5.5, -60, -5.5] });
+    const bad = await v.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 3, x2: 3, y2: -60, z2: 3, shape: 'solid' });
+    assert.equal(failureCode(bad), 'occupied_target');
+    assert.match(bad.content[0].text, /clear site/);
+});

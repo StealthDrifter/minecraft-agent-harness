@@ -913,6 +913,25 @@ test('send_dm canonicalizes peer casing to registered roster name', async () => 
     assert.deepEqual(calls, [['Peer', 'hello']]);
 });
 
+test('send_dm to all reaches every teammate once', async () => {
+    const calls = [];
+    const { run } = setup({
+        peers: ['Peer', 'Other'],
+        mailbox: {
+            sendDM: (...args) => {
+                calls.push(args);
+                return calls.length;
+            },
+        },
+    });
+    const response = await run('send_dm', { to: 'all', text: 'meet at the well' });
+    assert.deepEqual(response.details.recipients, ['Peer', 'Other']);
+    assert.deepEqual(calls, [
+        ['Peer', 'meet at the well'],
+        ['Other', 'meet at the well'],
+    ]);
+});
+
 test('actual native inventory server held-slot echo is allowed once, only in its synchronous authoritative event', async () => {
     const { b, packets, require } = await nativeFixture();
     require('mineflayer/lib/plugins/inventory.js')(b, { hideErrors: true });
