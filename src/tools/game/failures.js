@@ -18,6 +18,7 @@ const codes = new Set([
     'unknown',
     'out_of_reach',
     'occluded',
+    'blocked',
     'no_support',
     'placement_unconfirmed',
     'no_stand_spot',

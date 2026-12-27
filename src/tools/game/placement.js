@@ -326,7 +326,10 @@ export function createPlacement(ctx) {
         };
     }
     const fmt = (b, c) => `place(${c.x},${c.y},${c.z},${b})`;
-    async function walkTo(active, chosen, moves, signal) {
+    // Walking to a stand spot is capped, so a pathfinder that wanders (e.g. around the walls being
+    // built) gives the cell back with a reason instead of eating the whole action deadline.
+    const WALK_MS = 25000;
+    async function walkTo(active, chosen, moves, signal, ms = WALK_MS) {
         const { goals } = await pathfinderModule();
         const onAbort = () => {
             try {
@@ -338,11 +341,29 @@ export function createPlacement(ctx) {
         try {
             active.pathfinder.setMovements(moves);
             const watch = stallWatch(active);
+            let timer,
+                late = false;
             try {
-                await active.pathfinder.goto(new goals.GoalBlock(chosen.stand.x, chosen.stand.y, chosen.stand.z));
+                await Promise.race([
+                    active.pathfinder.goto(new goals.GoalBlock(chosen.stand.x, chosen.stand.y, chosen.stand.z)),
+                    new Promise((_, reject) => {
+                        timer = setTimeout(() => {
+                            late = true;
+                            onAbort();
+                            reject(new Error('late'));
+                        }, ms);
+                    }),
+                ]);
             } catch (error) {
+                if (late) {
+                    const p = active.entity.position;
+                    throw new Error(
+                        `did not reach the stand spot ${cellKey(chosen.stand)} within ${ms / 1000}s (stopped at ${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)})`,
+                    );
+                }
                 if (!watch.stalled) throw error;
             } finally {
+                clearTimeout(timer);
                 watch.stop();
             }
             if (watch.stalled)

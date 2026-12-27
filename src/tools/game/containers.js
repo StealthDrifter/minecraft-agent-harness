@@ -29,12 +29,49 @@ export function createContainers(ctx) {
         'Open a visible chest/barrel/shulker in reach; inspect contents with view_window. To move items by name use deposit/withdraw instead.',
         coords,
         async (a, { bot: active, signal }) => {
-            await untilAbort(active.openContainer(blockAt(active, a)), signal);
+            await openWindow(active, blockAt(active, a), signal);
             return { opened: true };
         },
         body,
     );
     const STORES = ['chest', 'trapped_chest', 'barrel'];
+    // Minecraft keeps a chest shut while an opaque full block sits on its lid; the server just never
+    // sends a window, so say so instead of waiting out the timeout.
+    function assertOpenable(active, block) {
+        if (!block || !/(^|_)chest$/.test(block.name)) return;
+        const p = block.position;
+        const halves = [[0, 0]];
+        for (const [dx, dz] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+        ])
+            if (at(active, p.x + dx, p.y, p.z + dz)?.name === block.name) halves.push([dx, dz]);
+        for (const [dx, dz] of halves) {
+            const lid = at(active, p.x + dx, p.y + 1, p.z + dz);
+            if (lid && lid.boundingBox === 'block' && lid.transparent === false && !/leaves|glass/.test(lid.name))
+                throw failWith(
+                    'blocked',
+                    `The ${block.name} at ${p.x},${p.y},${p.z} cannot open: ${lid.name} sits on its lid at ${p.x + dx},${p.y + 1},${p.z + dz}. A chest only opens with air (or a see-through block) above it. Break that block, or use a chest with nothing on top.`,
+                    { lid: { x: p.x + dx, y: p.y + 1, z: p.z + dz } },
+                );
+        }
+    }
+    async function openWindow(active, block, signal) {
+        assertOpenable(active, block);
+        try {
+            return await untilAbort(active.openContainer(block), signal);
+        } catch (error) {
+            if (!/windowOpen did not fire/.test(String(error?.message))) throw error;
+            const p = block.position;
+            throw failWith(
+                'action_failed',
+                `The ${block.name} at ${p.x},${p.y},${p.z} did not open: the server sent no window within 20 s. Check that it is still there and in reach.`,
+                {},
+            );
+        }
+    }
     const contentsOf = items => items.reduce((m, i) => ({ ...m, [i.name]: (m[i.name] ?? 0) + i.count }), {});
     async function openStore(active, a, signal) {
         let block;
@@ -56,7 +93,7 @@ export function createContainers(ctx) {
                 );
         }
         block = await reachBlock(active, block, signal);
-        return { window: await untilAbort(active.openContainer(block), signal), where: xyz(block) };
+        return { window: await openWindow(active, block, signal), where: xyz(block) };
     }
     const optionalAt = { x: coords.x, y: coords.y, z: coords.z };
     add(

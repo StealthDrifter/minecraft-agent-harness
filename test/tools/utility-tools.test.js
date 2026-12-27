@@ -21,6 +21,7 @@ function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, pla
             position: new Vec3(p.x, p.y, p.z),
             shapes: n === 'air' ? [] : [[0, 0, 0, 1, 1, 1]],
             boundingBox: n === 'air' ? 'empty' : 'block',
+            transparent: n === 'air' || /glass|leaves/.test(n),
         };
     };
     const counts = { ...inv };
@@ -297,6 +298,31 @@ test('deposit and withdraw move items by name and report contents', async () => 
     const none = await w.run('deposit', { item: 'diamond' });
     assert.equal(failureCode(none), 'missing_item');
     assert.equal(w.log.filter(l => l === 'CLOSE chest').length, 4);
+});
+
+test('a chest with a solid block on its lid fails at once with where the block is', async () => {
+    const w = makeWorld(
+        [
+            [2, -60, 0, 'chest'],
+            [2, -59, 0, 'stone'],
+        ],
+        { cobblestone: 10 },
+        { chest: {} },
+    );
+    const d = await w.run('deposit', { item: 'cobblestone', x: 2, y: -60, z: 0 });
+    assert.equal(failureCode(d), 'blocked', d.details.error);
+    assert.match(d.details.error, /stone sits on its lid at 2,-59,0/);
+    assert.equal(w.counts.cobblestone, 10);
+    const glass = makeWorld(
+        [
+            [2, -60, 0, 'chest'],
+            [2, -59, 0, 'glass'],
+        ],
+        { cobblestone: 10 },
+        { chest: {} },
+    );
+    const ok = await glass.run('deposit', { item: 'cobblestone', x: 2, y: -60, z: 0 });
+    assert.equal(ok.isError, undefined, JSON.stringify(ok.details));
 });
 
 test('deposit with no chest around says so; explicit coords must be a chest', async () => {
