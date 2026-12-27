@@ -40,6 +40,7 @@ import { buildSystemPrompt } from './prompt.js';
 import { setSettings } from './skills/settings.js';
 import { validateAgentConfig, safeError, runtimeStatus, isRefusedLateMutation } from './lifecycle.js';
 import { createPlanTool, currentStep } from './tools/plan-tool.js';
+import { createBuiltRegistry } from './body/built-registry.js';
 import { EXIT, kickText, isFatalKick, connectionMessage, activityLine } from './startup.js';
 
 const EXIT_FOR = {
@@ -456,6 +457,10 @@ export async function startAgent(settings, options = {}) {
                 );
             lowOxygen = low;
         });
+        const built = createBuiltRegistry(
+            path.join(team ? path.dirname(c.mailboxPath) : root, 'placed-blocks.jsonl'),
+            { agent: name },
+        );
         // diggingCompleted reports the block after it broke (air), so name it before digging starts.
         const dig = bot.dig.bind(bot);
         bot.dig = async (block, ...rest) => {
@@ -463,9 +468,13 @@ export async function startAgent(settings, options = {}) {
             const position = block?.position;
             const result = await dig(block, ...rest);
             record('dig', { block: name, position });
+            if (position) built.remove(position);
             return result;
         };
-        bot.on('blockPlaced', (_old, block) => record('place', { block: block.name, position: block.position }));
+        bot.on('blockPlaced', (_old, block) => {
+            record('place', { block: block.name, position: block.position });
+            built.add(block.position, block.name);
+        });
         const { Camera } = withImages ? await import('./vision/camera.js') : {};
         if (withImages)
             camera = new Camera(bot, path.join(root, 'frames'), {
@@ -547,7 +556,10 @@ export async function startAgent(settings, options = {}) {
                         ...(st.action ? { action: st.action } : {}),
                         ...(st.planStep ? { planStep: st.planStep } : {}),
                         ...(st.said && Date.now() - Date.parse(st.saidAt) < 300000
-                            ? { lastSaid: st.said, saidSecondsAgo: Math.round((Date.now() - Date.parse(st.saidAt)) / 1000) }
+                            ? {
+                                  lastSaid: st.said,
+                                  saidSecondsAgo: Math.round((Date.now() - Date.parse(st.saidAt)) / 1000),
+                              }
                             : {}),
                     });
                 } catch {
@@ -592,6 +604,7 @@ export async function startAgent(settings, options = {}) {
                 : [];
         const gameTools = createGameTools({
             extraTools,
+            built,
             bot,
             mailbox,
             skills: { ...skills, ...survival },

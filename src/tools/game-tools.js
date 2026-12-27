@@ -121,6 +121,7 @@ export function createGameTools({
     whisperPlayers = false,
     publicStatusUpdates = false,
     extraTools = [],
+    built = null,
 } = {}) {
     installSkillCompatibility(bot);
     const runner = actionRunner ?? createActionRunner(bot);
@@ -142,6 +143,7 @@ export function createGameTools({
         publicStatusUpdates,
         runner,
         tools,
+        built,
     };
     for (const build of BUILDERS) Object.assign(ctx, build(ctx));
     for (const spec of extraTools) {

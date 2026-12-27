@@ -3,6 +3,8 @@ import { NATURAL_TERRAIN, guardBuiltBlocks } from './guards.js';
 import { PLACE_LINE_MS, PLACE_MS, untilAbort } from './runtime.js';
 import { choice, coords, integer, name, object } from './schema.js';
 
+const CELL_MS = 20000;
+
 export function createBuilding(ctx) {
     const {
         SCAFFOLD,
@@ -443,7 +445,64 @@ export function createBuilding(ctx) {
             // Cells holding something place() will not clear (logs, built blocks, chests...) are left
             // alone up front and reported, instead of costing a slow failed attempt each.
             const obstructed = [];
+            // A cell inside solid ground (natural block with more solid ground on top) cannot be dug out
+            // from outside: the box was put below the surface.
+            const buried = c => {
+                const b = at(active, c.x, c.y, c.z),
+                    above = at(active, c.x, c.y + 1, c.z);
+                return (
+                    b &&
+                    NATURAL_TERRAIN.test(b.name) &&
+                    !/leaves/.test(b.name) &&
+                    solidSupport(b) &&
+                    above &&
+                    NATURAL_TERRAIN.test(above.name) &&
+                    solidSupport(above)
+                );
+            };
+            const surfaceAt = (x, z) => {
+                for (let y = y0; y <= y0 + 24; y++) {
+                    const b = at(active, x, y, z);
+                    if (!b) return null;
+                    if (!solidSupport(b) || /leaves/.test(b.name)) return y - 1;
+                }
+                return null;
+            };
+            const bottom = cells.filter(c => c.y === y0);
+            const buriedCount = bottom.filter(buried).length;
+            if (bottom.length && buriedCount * 2 > bottom.length) {
+                const tops = [
+                    [x0, z0],
+                    [x1, z0],
+                    [x0, z1],
+                    [x1, z1],
+                ]
+                    .map(([x, z]) => surfaceAt(x, z))
+                    .filter(Number.isFinite);
+                const lo = Math.min(...tops),
+                    hi = Math.max(...tops);
+                throw failWith(
+                    'occupied_target',
+                    `The bottom layer y1=${y0} is underground: ${buriedCount} of its ${bottom.length} cells are inside solid ground.` +
+                        (tops.length
+                            ? ` The surface here is at y=${lo === hi ? lo : `${lo}..${hi}`}; use y1=${hi + 1} to build on top of it${lo !== hi ? ' (or level the ground with break_area first)' : ''}.`
+                            : ' Pick a y1 one above the ground you stand on.'),
+                    {
+                        buried: buriedCount,
+                        bottomCells: bottom.length,
+                        ...(tops.length ? { surfaceY: { min: lo, max: hi } } : {}),
+                    },
+                );
+            }
             for (let i = cells.length - 1; i >= 0; i--) {
+                if (buried(cells[i])) {
+                    obstructed.push({
+                        at: cells[i],
+                        block: `${at(active, cells[i].x, cells[i].y, cells[i].z).name} (underground)`,
+                    });
+                    cells.splice(i, 1);
+                    continue;
+                }
                 const b = at(active, cells[i].x, cells[i].y, cells[i].z);
                 // Leaves count as obstructions too: they sit in tree canopies that place() rarely reaches.
                 if (
@@ -499,9 +558,12 @@ export function createBuilding(ctx) {
                         const cellStop = new AbortController();
                         const forward = () => cellStop.abort(signal.reason);
                         signal?.addEventListener('abort', forward, { once: true });
+                        // Each cell also gets its own budget, so one hard-to-reach cell cannot eat the whole call.
+                        const overall = end - 4000 - Date.now();
+                        const cellOnly = overall > CELL_MS;
                         const timer = setTimeout(
-                            () => cellStop.abort(abortError('place_box time limit')),
-                            Math.max(0, end - 4000 - Date.now()),
+                            () => cellStop.abort(abortError(cellOnly ? 'cell took too long' : 'place_box time limit')),
+                            Math.max(0, cellOnly ? CELL_MS : overall),
                         );
                         try {
                             const r = await placeBlock(active, { block: a.block, ...cell }, cellStop.signal);
@@ -510,9 +572,17 @@ export function createBuilding(ctx) {
                             progress = true;
                         } catch (error) {
                             if (signal?.aborted) throw error;
-                            if (cellStop.signal.aborted) {
+                            if (cellStop.signal.aborted && !cellOnly) {
                                 stopped = 'time';
                                 break;
+                            }
+                            if (cellStop.signal.aborted) {
+                                failures.set(k, {
+                                    at: cell,
+                                    code: 'timeout',
+                                    reason: `could not reach a spot to place it within ${CELL_MS / 1000}s; skipped`,
+                                });
+                                continue;
                             }
                             if (error?.name === 'AbortError') throw error;
                             const code = failureCode(error);
@@ -577,7 +647,11 @@ export function createBuilding(ctx) {
                       }
                     : {}),
                 ...(stopped === 'out_of_blocks'
-                    ? { stopped: `out of ${a.block}`, need: left, next: `get ${left} more ${a.block}, then place_box again` }
+                    ? {
+                          stopped: `out of ${a.block}`,
+                          need: left,
+                          next: `get ${left} more ${a.block}, then place_box again`,
+                      }
                     : stopped === 'time'
                       ? { stopped: 'time limit', next: 'call place_box again with the same box to continue' }
                       : {}),

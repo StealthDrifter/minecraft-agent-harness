@@ -350,32 +350,96 @@ test('place_box walls: builds only the side cells bottom-up, leaves leave_open c
 });
 test('place_box refuses boxes over 160 cells with a hint to split', async () => {
     const w = makeWorld(floor);
-    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 9, y2: -59, z2: 9, shape: 'solid' });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 9,
+        y2: -59,
+        z2: 9,
+        shape: 'solid',
+    });
     assert.equal(failureCode(r), 'validation');
     assert.match(r.content[0].text, /Split it/);
 });
 test('place_box stops when out of the block and reports how many are still needed', async () => {
     const w = makeWorld(floor, { item: false, mode: 'survival' });
-    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 1, y2: -60, z2: 1, shape: 'solid' });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 1,
+        y2: -60,
+        z2: 1,
+        shape: 'solid',
+    });
     assert.equal(failureCode(r), 'missing_item', JSON.stringify(r.details).slice(0, 400));
     assert.equal(r.details.facts.need, 4);
 });
 test('place_box leaves cells holding logs alone and refuses a box that is mostly obstructed', async () => {
     const w = makeWorld([...floor, [0, -60, 0, 'oak_log']], { at: [-5.5, -60, -5.5] });
-    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 2, y2: -60, z2: 0, shape: 'solid' });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -60,
+        z2: 0,
+        shape: 'solid',
+    });
     assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 500));
     assert.equal(r.details.result.obstructedCount, 1);
     assert.equal(r.details.result.placedCount, 2);
     assert.equal(w.cells.get('0,-60,0'), 'oak_log');
     const logs = [0, 1, 2].map(x => [x, -60, 3, 'oak_log']);
     const v = makeWorld([...floor, ...logs], { at: [-5.5, -60, -5.5] });
-    const bad = await v.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 3, x2: 3, y2: -60, z2: 3, shape: 'solid' });
+    const bad = await v.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 3,
+        x2: 3,
+        y2: -60,
+        z2: 3,
+        shape: 'solid',
+    });
     assert.equal(failureCode(bad), 'occupied_target');
     assert.match(bad.content[0].text, /clear site/);
 });
 test('place_box over open air says where the ground under the box is', async () => {
     const w = makeWorld(floor, { at: [-5.5, -60, -5.5] });
-    const r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -57, z1: 0, x2: 2, y2: -57, z2: 2, shape: 'walls' });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -57,
+        z1: 0,
+        x2: 2,
+        y2: -57,
+        z2: 2,
+        shape: 'walls',
+    });
     assert.equal(failureCode(r), 'action_failed', JSON.stringify(r.details).slice(0, 500));
     assert.match(r.content[0].text, /ground under this box is at y=-61\. Use y1=-60/);
+});
+test('place_box with its bottom layer inside the ground refuses fast and gives the surface height', async () => {
+    const hill = [];
+    for (let x = -1; x <= 4; x++)
+        for (let z = -1; z <= 4; z++) for (let y = -60; y <= -58; y++) hill.push([x, y, z, 'dirt']);
+    const w = makeWorld([...floor, ...hill], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -59,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(failureCode(r), 'occupied_target', JSON.stringify(r.details).slice(0, 500));
+    assert.match(r.content[0].text, /underground.*surface here is at y=-58; use y1=-57/);
+    assert.deepEqual(w.dug, []);
 });

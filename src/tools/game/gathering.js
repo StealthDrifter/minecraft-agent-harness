@@ -90,13 +90,14 @@ export function createGathering(ctx) {
                         );
                 }
                 // Stop early enough to collect drops and report before the action deadline cuts the call off.
-                const stopAt = Math.min(started + 100000, (deadline ?? Infinity) - 15000);
+                const stopAt = Math.min(started + 100000, (deadline ?? Infinity) - 22000);
                 while (mined < a.count && misses < 5 && Date.now() < stopAt) {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const now = Date.now();
                     const target = requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
                         b =>
                             b.diggable !== false &&
+                            !ctx.built?.has(b.position) &&
                             (!near || dNear(b.position) <= NEAR_R) &&
                             !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now),
                     );
@@ -108,7 +109,7 @@ export function createGathering(ctx) {
                     const timer = Number.isFinite(deadline)
                         ? setTimeout(
                               () => blockStop.abort(abortError('gather time limit')),
-                              Math.max(0, deadline - 14000 - Date.now()),
+                              Math.max(0, deadline - 20000 - Date.now()),
                           )
                         : null;
                     let outcome;
@@ -157,7 +158,9 @@ export function createGathering(ctx) {
                         { tried: skipped.slice(0, 6) },
                     );
                 }
-                const far = requireFunction(world, 'getNearestBlocks')(active, types, 256, 1)[0];
+                const far = requireFunction(world, 'getNearestBlocks')(active, types, 256, 16).find(
+                    b => !ctx.built?.has(b.position),
+                );
                 const p = active.entity.position;
                 const nowMs = Date.now();
                 const passed = requireFunction(world, 'getNearestBlocks')(active, types, 64, 64).filter(b =>
@@ -449,8 +452,12 @@ export function createGathering(ctx) {
                     skip('unbreakable');
                     continue;
                 }
-                if (!a.include_built && !NATURAL_TERRAIN.test(b.name)) {
-                    skip('built block; pass include_built:true to break it');
+                if (!a.include_built && (!NATURAL_TERRAIN.test(b.name) || ctx.built?.has(b.position))) {
+                    skip(
+                        ctx.built?.has(b.position)
+                            ? `placed by ${ctx.built.builder(b.position) || 'an agent'}; pass include_built:true to break it`
+                            : 'built block; pass include_built:true to break it',
+                    );
                     continue;
                 }
                 let hold = holdsYouUp(active, c.x, c.y, c.z);
