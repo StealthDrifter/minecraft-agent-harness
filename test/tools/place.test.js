@@ -517,6 +517,29 @@ test('place_box on a hillside follows the ground: cells inside the hill count as
     assert.deepEqual(w.dug, []);
 });
 
+test('place_box roof over walls lays no foundation inside the room', async () => {
+    // Walls of a 3x3 room (y=-60..-59) built from planks; the roof box sits on them at y=-58.
+    const walls = [];
+    for (let x = 0; x <= 2; x++)
+        for (let z = 0; z <= 2; z++)
+            if (x !== 1 || z !== 1) for (let y = -60; y <= -59; y++) walls.push([x, y, z, 'oak_planks']);
+    const w = makeWorld([...floor, ...walls], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -58,
+        z1: 0,
+        x2: 2,
+        y2: -58,
+        z2: 2,
+        shape: 'solid',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.foundation, undefined);
+    assert.equal(w.cells.get('1,-60,1'), undefined, 'room stays empty');
+    assert.equal(w.cells.get('1,-58,1'), 'oak_planks');
+});
+
 test('shelter digs three blocks down into the ground and seals the opening above your head', async () => {
     const ground = [];
     for (let x = -3; x <= 3; x++)

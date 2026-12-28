@@ -683,7 +683,15 @@ export function createBuilding(ctx) {
                 const k = `${c.x},${c.z}`;
                 if (!lowest.has(k) || lowest.get(k).y > c.y) lowest.set(k, c);
             }
-            for (const c of [...lowest.values()].filter(c => c.y === y0)) {
+            // Only a box standing on the ground gets one: a roof or upper floor over walls must not fill
+            // the room below it.
+            const onGround =
+                groundFilled.length > 0 ||
+                [...lowest.values()].some(c => {
+                    const b = at(active, c.x, c.y - 1, c.z);
+                    return b && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && solidSupport(b);
+                });
+            for (const c of onGround ? [...lowest.values()].filter(c => c.y === y0) : []) {
                 let g = null;
                 for (let y = y0 - 1; y >= y0 - 3; y--) {
                     const b = at(active, c.x, y, c.z);
