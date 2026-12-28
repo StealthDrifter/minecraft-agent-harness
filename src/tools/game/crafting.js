@@ -108,9 +108,20 @@ export function createCrafting(ctx) {
         if (tableOnly()) {
             const far = nearestBlock(active, 'crafting_table', 24);
             if (far) {
-                table = await reachBlock(active, far, signal);
-                steps.push(`walked to the crafting_table at ${far.position.x},${far.position.y},${far.position.z}`);
-            } else {
+                // A table you cannot get to (you are down a hole, it is behind a wall) should not eat the
+                // whole action: give the walk 20s, then make do with a table of your own.
+                try {
+                    table = await reachBlock(active, far, signal, { budgetMs: 20000 });
+                    steps.push(`walked to the crafting_table at ${far.position.x},${far.position.y},${far.position.z}`);
+                } catch (error) {
+                    if (signal?.aborted) throw error;
+                    table = null;
+                    steps.push(
+                        `could not get to the crafting_table at ${far.position.x},${far.position.y},${far.position.z}, so used one of your own`,
+                    );
+                }
+            }
+            if (!table) {
                 if (!invCount(active, 'crafting_table')) {
                     const tableId = active.registry.itemsByName.crafting_table?.id;
                     const r = tableId === undefined ? null : active.recipesFor(tableId, null, 1, null)[0];

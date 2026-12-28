@@ -192,7 +192,7 @@ export function createHelpers(ctx) {
         requireFunction(world, 'getNearestBlocks')(active, names, range, 8)[0] ?? null;
     const xyz = b => ({ x: b.position.x, y: b.position.y, z: b.position.z });
     const sleepAbortable = (ms, signal) => untilAbort(new Promise(r => setTimeout(r, ms)), signal);
-    async function reachBlock(active, b, signal) {
+    async function reachBlock(active, b, signal, { budgetMs = 40000 } = {}) {
         const sees = blk => requireFunction(perception, 'isBlockVisible')(active, blk, 4.5);
         if (sees(b)) return b;
         const { Movements, goals } = await pathfinderModule();
@@ -207,7 +207,7 @@ export function createHelpers(ctx) {
         // Budget the search by distance: a block a few steps away that cannot be reached in a few
         // seconds is boxed in (e.g. leaves inside a tree), and waiting 40s for it stalls whole builds.
         const far = active.entity.position.distanceTo(b.position.offset(0.5, 0.5, 0.5));
-        const budget = Math.min(40000, Math.max(8000, far * 1500));
+        const budget = Math.min(budgetMs, Math.max(Math.min(8000, budgetMs), far * 1500));
         try {
             active.pathfinder.setMovements(new Movements(active));
             try {
@@ -223,7 +223,7 @@ export function createHelpers(ctx) {
                     await withDeadline(
                         active,
                         active.pathfinder.goto(new goals.GoalNear(b.position.x, b.position.y, b.position.z, 2)),
-                        Math.min(15000, budget / 2),
+                        Math.min(15000, budget / 2, Math.max(0, budgetMs - budget) || budget / 2),
                     );
                 } catch {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
