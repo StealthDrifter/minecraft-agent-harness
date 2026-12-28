@@ -731,4 +731,5 @@ export function createMovement(ctx) {
         },
         { ...body, required: ['x', 'y', 'z'] },
     );
+    return { toSurface };
 }

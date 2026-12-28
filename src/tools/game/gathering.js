@@ -97,6 +97,10 @@ export function createGathering(ctx) {
                     ]),
                 );
             const before = counts();
+            // Under open sky at the start: a gather that tunnels down for stone climbs back out at the
+            // end, as a player comes back up with what they dug.
+            const startY = Math.floor(active.entity.position.y + 0.01);
+            const startedOutside = underSky(active);
             const types = gatherTypes(active.registry, a.block);
             if (!types.length) {
                 const itemOnly = active.registry?.itemsByName?.[a.block];
@@ -249,6 +253,14 @@ export function createGathering(ctx) {
                         far ? { near, nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : { near },
                     );
                 const buried = far ? null : buriedNearest(active, types);
+                if (buried && buried.depth <= 0) {
+                    const up = buried.y - Math.floor(p.y);
+                    throw failWith(
+                        'not_found',
+                        `None in view from here. The nearest ${buried.name} is at ${buried.x},${buried.y},${buried.z}, ${buried.distance} blocks away${up > 2 ? ` and ${up} blocks above you` : ''} (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}${up > 2 && !underSky(active) ? ', under cover' : ''}). go_to near it, then gather again.`,
+                        { nearest: { x: buried.x, y: buried.y, z: buried.z } },
+                    );
+                }
                 if (buried)
                     throw failWith(
                         'not_found',
@@ -271,6 +283,17 @@ export function createGathering(ctx) {
                 await sweepDrops(active, minedAt, goals, signal, {
                     ms: Math.max(1000, Math.min(10000, (deadline ?? Infinity) - Date.now() - 4000)),
                 });
+            let climbedBack = null;
+            const nowY = Math.floor(active.entity.position.y + 0.01);
+            const left = (deadline ?? Date.now() + 120000) - Date.now();
+            if (startedOutside && nowY < startY - 3 && !signal?.aborted && left > 20000 && ctx.toSurface) {
+                try {
+                    const up = await ctx.toSurface(active, signal, Math.min(45000, left - 12000));
+                    if (up && !up.alreadyAtSurface) climbedBack = { from: up.from, to: up.position };
+                } catch (error) {
+                    if (signal?.aborted) throw signal.reason ?? error;
+                }
+            }
             await settleInventory(active);
             const after = counts();
             const gained = Object.keys(after).some(n => (after[n] ?? 0) > (before[n] ?? 0));
@@ -289,6 +312,12 @@ export function createGathering(ctx) {
                         .filter(([, delta]) => delta),
                 ),
                 ...(skipped.length ? { skipped: skipped.slice(0, 5) } : {}),
+                ...(climbedBack ? { climbedBackToSurface: climbedBack } : {}),
+                ...(!climbedBack && nowY < startY - 3
+                    ? {
+                          depthNote: `You are now at y=${Math.floor(active.entity.position.y)}, ${startY - Math.floor(active.entity.position.y)} blocks below where this gather started.`,
+                      }
+                    : {}),
                 note: 'Mined count is not pickup count; inspect inventory delta. May partially complete.',
             };
         },
@@ -359,6 +388,15 @@ export function createGathering(ctx) {
     }
     // The nearest matching block within 24 blocks that is out of sight under the ground, with how deep
     // it sits below the surface of its column.
+    function underSky(active) {
+        const p = active.entity.position;
+        for (let y = Math.floor(p.y) + 2; y < Math.floor(p.y) + 64; y++) {
+            const b = active.blockAt?.(p.offset(0, y - p.y, 0));
+            if (!b) break;
+            if (b.boundingBox === 'block' && !/(_leaves|_log)$/.test(b.name)) return false;
+        }
+        return true;
+    }
     function buriedNearest(active, types) {
         const ids = types.map(t => active.registry?.blocksByName?.[t]?.id).filter(id => id != null);
         if (!ids.length || typeof active.findBlocks !== 'function') return null;
