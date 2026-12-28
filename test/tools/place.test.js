@@ -245,6 +245,19 @@ test('leaves hidden behind other leaves are cleared through the canopy, as a pla
     assert.ok(w.dug.length >= 2, JSON.stringify(w.dug));
     assert.ok(w.dug.includes('0,-58,2') && w.dug.some(d => d.endsWith(',1')), JSON.stringify(w.dug));
 });
+test('leaves between you and the support face are broken and the placement retried', async () => {
+    // Target 0,-60,1 rests on the floor; a wall of leaves at z=-1 stands between it and the agent.
+    const leaves = [];
+    for (let x = -1; x <= 1; x++) for (let y = -60; y <= -58; y++) leaves.push([x, y, -1, 'oak_leaves']);
+    const w = makeWorld([...floor, ...leaves], { at: [0.5, -60, -2.5], path: () => 'noPath' });
+    const r = await w.run('place', { x: 0, y: -60, z: 1, block: 'oak_planks' });
+    assert.equal(r.isError, undefined, JSON.stringify({ dug: w.dug, log: w.log.slice(0, 6) }));
+    assert.equal(w.cells.get('0,-60,1'), 'oak_planks');
+    assert.ok(
+        w.dug.some(d => d.endsWith(',-1')),
+        JSON.stringify(w.dug),
+    );
+});
 test('a door under a filled cell fails at once and names the block above', async () => {
     const w = makeWorld([...floor, [2, -59, 0, 'oak_planks']], { at: [0.5, -60, -2.5] });
     const r = await w.run('place', { x: 2, y: -60, z: 0, block: 'oak_door' });

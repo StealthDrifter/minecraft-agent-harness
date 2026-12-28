@@ -145,12 +145,28 @@ export function createBuilding(ctx) {
                 { observed: target.name },
             );
         }
+        // Natural leaves between you and a support face are broken, as a player would, rather than
+        // walking off to look for another view.
+        const leafBlocking = error => {
+            const o = failureFacts.get(error)?.obstruction;
+            const ob = o && at(active, o.x, o.y, o.z);
+            return failureCode(error) === 'occluded' &&
+                ob &&
+                /_leaves$|^vine$/.test(ob.name) &&
+                !ctx.built?.has?.(ob.position)
+                ? ob
+                : null;
+        };
         let ready = null;
         if (!tooCloseToPlace(active.entity.position, cell)) {
-            try {
-                ready = placementPlan(active, a);
-            } catch {
-                ready = null;
+            for (let tries = 0; tries < 4 && !ready; tries++) {
+                try {
+                    ready = placementPlan(active, a);
+                } catch (error) {
+                    const ob = leafBlocking(error);
+                    if (!ob || !(await digThrough(active, ob, signal))) break;
+                    cleared = cleared ?? ob.name;
+                }
             }
         }
         const scaffolded = [];
@@ -383,7 +399,18 @@ export function createBuilding(ctx) {
         }
         let placed, placeError;
         try {
-            placed = await placeOne(active, a);
+            // Natural leaves between you and the support face are broken, as a player would, then
+            // the placement is tried again from the same spot.
+            for (let tries = 0; ; tries++) {
+                try {
+                    placed = await placeOne(active, a);
+                    break;
+                } catch (error) {
+                    const ob = leafBlocking(error);
+                    if (tries >= 3 || !ob || !(await digThrough(active, ob, signal))) throw error;
+                    cleared = cleared ?? ob.name;
+                }
+            }
             if (placed === false) {
                 const tail = (active.output || 'Placement failed.').trim().split('\n').pop();
                 placeError = withFailureCode(
@@ -830,6 +857,12 @@ export function createBuilding(ctx) {
                         } finally {
                             clearTimeout(timer);
                             signal?.removeEventListener('abort', forward);
+                            // A cell cut off mid-walk leaves its goal running; clear it so the next cell's
+                            // walk does not fail with "goal was changed".
+                            if (cellStop.signal.aborted) {
+                                active.pathfinder?.setGoal?.(null);
+                                active.clearControlStates?.();
+                            }
                         }
                     }
                 }
@@ -935,7 +968,7 @@ export function createBuilding(ctx) {
                         ? `You have no ${a.block}. Get ${left} first.${alt}`
                         : (ground?.hint ??
                               (unreachable.length >= failures.size / 2 && failures.size
-                                  ? `Placed nothing this time: ${unreachable.length} cell(s) could not be reached from any spot you could stand on (first at ${cellKey(unreachable[0].at)}). Trying the same box again will likely fail the same way; go_to right next to the remaining cells first, clear what is in the way, or build somewhere more open.`
+                                  ? `Placed nothing this time: ${unreachable.length} cell(s) could not be reached from any spot you could stand on (first at ${cellKey(unreachable[0].at)}: ${String(unreachable[0].reason ?? '').slice(0, 220)}). Trying the same box again will likely fail the same way; go_to right next to the remaining cells first, clear what is in the way, or build somewhere more open.`
                                   : `Placed nothing this time; first failure at ${cellKey([...failures.values()][0]?.at ?? cells[0])}: ${[...failures.values()][0]?.reason ?? 'unknown'}`) +
                                   (present.size ? ` (${present.size} cells were already done.)` : '')),
                     summary,
