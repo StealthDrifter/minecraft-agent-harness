@@ -545,6 +545,36 @@ test('gather walks to a block it can see, skips failing ones (remembered across 
     assert.deepEqual(dug, [2]);
 });
 
+test('gather fells one tree at a time: the rest of the trunk before the next tree', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    let held = [];
+    const dug = [];
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => held;
+    const log = (x, y, z) => ({ name: 'oak_log', position: new Vec3(x, y, z), diggable: true, canHarvest: () => true });
+    const key = p => `${p.x},${p.y},${p.z}`;
+    // Tree A: trunk at 3,64..66,0. Tree B: trunk at 2,64,4 (nearer than A's upper logs).
+    const live = new Map([log(3, 64, 0), log(3, 65, 0), log(3, 66, 0), log(2, 64, 4)].map(l => [key(l.position), l]));
+    b.blockAt = p => live.get(key(p)) ?? { name: 'air', position: p };
+    b.entity.position = new Vec3(0, 64, 0);
+    b.pathfinder.goto = async () => {};
+    b.dig = async block => {
+        dug.push(key(block.position));
+        live.delete(key(block.position));
+        held = [{ name: 'oak_log', count: dug.length }];
+    };
+    const near = ['3,64,0', '2,64,4', '3,65,0', '3,66,0'];
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => near.map(k => live.get(k)).filter(Boolean) },
+        perception: { isBlockVisible: () => true },
+    });
+    const output = await run('gather', { block: 'oak_log', count: 4 });
+    assert.equal(output.details.result.mined, 4, JSON.stringify(output.details).slice(0, 300));
+    assert.deepEqual(dug, ['3,64,0', '3,65,0', '3,66,0', '2,64,4']);
+});
+
 test('gather with nothing around reports not_found and the nearest far block', async () => {
     const b = bot();
     b.entity.position = new Vec3(0, 64, 0);

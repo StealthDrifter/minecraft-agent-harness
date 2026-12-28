@@ -169,7 +169,10 @@ export function createGathering(ctx) {
                         !ctx.built?.has(b.position) &&
                         (!near || dNear(b.position) <= NEAR_R) &&
                         !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now);
-                    let target = requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
+                    // Fell one tree at a time, as a player does: after a log, take the lowest remaining log of
+                    // the same tree before walking to another, so trunks are not left hanging in the air.
+                    let target = sameTree(active, minedAt.at(-1), types).find(usable);
+                    target ??= requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
                         usable,
                     );
                     // Nothing in sight: try blocks hidden close by (stone under the dirt, ore behind a wall);
@@ -453,6 +456,36 @@ export function createGathering(ctx) {
             .filter(p => p.y >= floor)
             .map(p => active.blockAt(p))
             .filter(Boolean);
+    }
+    // The logs (or stems) still standing in the tree a just-mined log belonged to: those connected to
+    // its position through other logs, within 6 blocks sideways and 16 up; lowest first.
+    function sameTree(active, from, types) {
+        if (!from || !types.every(t => /_(log|stem)$/.test(t)) || typeof active.blockAt !== 'function') return [];
+        const inTree = q =>
+            Math.abs(q.x - from.x) <= 6 && Math.abs(q.z - from.z) <= 6 && q.y >= from.y - 1 && q.y <= from.y + 16;
+        const seen = new Set([posKey(from)]),
+            out = [];
+        // From the mined spot (air now) through connected logs only.
+        let frontier = [from];
+        while (frontier.length && seen.size < 300) {
+            const next = [];
+            for (const p of frontier)
+                for (let dx = -1; dx <= 1; dx++)
+                    for (let dy = -1; dy <= 1; dy++)
+                        for (let dz = -1; dz <= 1; dz++) {
+                            const q = p.offset(dx, dy, dz);
+                            const k = posKey(q);
+                            if (seen.has(k) || !inTree(q)) continue;
+                            seen.add(k);
+                            const b = active.blockAt(q);
+                            if (b && types.includes(b.name)) {
+                                out.push(b);
+                                next.push(q);
+                            }
+                        }
+            frontier = next;
+        }
+        return out.sort((p, q) => p.position.y - q.position.y);
     }
     async function mineOne(active, block, Movements, goals, signal, until = Infinity) {
         const pos = block.position;
