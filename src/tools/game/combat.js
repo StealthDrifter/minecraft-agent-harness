@@ -179,7 +179,7 @@ export function createCombat(ctx) {
     );
     add(
         'flee',
-        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true). Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
+        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true). Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             distance: integer(4, 48),
@@ -221,10 +221,14 @@ export function createCombat(ctx) {
                 wall = a.wall !== false;
             const threats = () => {
                 const t = live(target.id);
-                const hs = hostilesWithin(dist + 8);
+                const hs = hostilesWithin(Math.max(dist, 24) + 8);
                 return t && !hs.includes(t) ? [t, ...hs] : hs;
             };
             const nearest = ts => ts.reduce((m, t) => Math.min(m, t.position.distanceTo(me())), Infinity);
+            // Shooters hit from well beyond melee range: being `distance` away from a skeleton is not safe.
+            const RANGED = /^(skeleton|stray|bogged|pillager|witch|blaze|ghast|breeze)$/;
+            const need = t => (RANGED.test(t.name ?? '') ? Math.max(dist, 24) : dist);
+            const clearOf = ts => ts.every(t => t.position.distanceTo(me()) >= need(t));
             const before = target.position.distanceTo(me());
             const seen = new Set();
             const { goals, Movements } = await pathfinderModule();
@@ -236,11 +240,11 @@ export function createCombat(ctx) {
                 }
                 heuristic(n) {
                     let h = 0;
-                    for (const p of this.points) h += Math.max(0, dist - Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z));
+                    for (const p of this.points) h += Math.max(0, p.need - Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z));
                     return h;
                 }
                 isEnd(n) {
-                    return this.points.every(p => Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z) >= dist + 4);
+                    return this.points.every(p => Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z) >= p.need + 4);
                 }
                 hasChanged() {
                     return false;
@@ -390,7 +394,7 @@ export function createCombat(ctx) {
                     const ts = threats();
                     ts.forEach(t => seen.add(t.id));
                     const m = nearest(ts);
-                    if (m >= dist) break;
+                    if (clearOf(ts)) break;
                     if (Date.now() >= until) {
                         stoppedBecause = 'time limit';
                         break;
@@ -429,7 +433,7 @@ export function createCombat(ctx) {
                         stoppedBecause = 'cornered';
                         break;
                     }
-                    const pts = ts.map(t => ({ x: t.position.x, y: t.position.y, z: t.position.z }));
+                    const pts = ts.map(t => ({ x: t.position.x, y: t.position.y, z: t.position.z, need: need(t) }));
                     const ids = ts
                         .map(t => t.id)
                         .sort()
@@ -460,7 +464,7 @@ export function createCombat(ctx) {
                 distanceBefore: r2(before),
                 distanceNow: t ? r2(t.position.distanceTo(me())) : 'target gone',
                 nearestHostile: Number.isFinite(now) ? r2(now) : 'none nearby',
-                safe: !Number.isFinite(now) || now >= dist || Boolean(walled),
+                safe: clearOf(ts) || Boolean(walled),
                 ...(seen.size > 1 ? { alsoAvoided: seen.size - 1 } : {}),
                 ...(walled ? { walled } : {}),
                 ...(cornered && !walled
