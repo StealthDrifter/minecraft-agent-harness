@@ -679,10 +679,13 @@ test('attack has no health back-off and stops when something else hits', async (
     const p = run('attack', { id: 1, seconds: 5 });
     await new Promise(r => setTimeout(r, 120));
     assert.equal(b.pi_attackTargetId, 1);
-    b.pi_attackStop = 'hit_by_other: skeleton (id 9)';
+    b.pi_attackAlsoHitBy = new Set(['Zombie (entity id 7)']);
+    b.pi_attackStop = 'hit_by_other: Steve (entity id 9)';
     const other = (await p).details.result;
-    assert.equal(other.stoppedBecause, 'hit_by_other: skeleton (id 9)');
+    assert.equal(other.stoppedBecause, 'hit_by_other: Steve (entity id 9)');
+    assert.deepEqual(other.alsoHitBy, ['Zombie (entity id 7)']);
     assert.equal(b.pi_attackTargetId, null);
+    assert.equal(b.pi_attackAlsoHitBy, null);
 });
 
 test('furnace validates visible target and closes window when a transfer fails', async () => {

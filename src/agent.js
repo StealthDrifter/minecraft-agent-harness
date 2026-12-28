@@ -438,7 +438,12 @@ export async function startAgent(settings, options = {}) {
             const act = String(actionRunner.status.active ?? '');
             if (act === 'attack') {
                 if (!source && cause !== 'starve') bot.pi_attackStop = 'environment_damage';
-                else if (source.id !== bot.pi_attackTargetId) bot.pi_attackStop = `hit_by_other: ${who}`;
+                else if (source.id !== bot.pi_attackTargetId) {
+                    // Several mobs at once is an ordinary fight: keep swinging and list them in the result.
+                    // A player (or anything not hostile) hitting you is different enough to hand back.
+                    if (ev.kind === 'hostile') (bot.pi_attackAlsoHitBy ??= new Set()).add(who.replace(/, at .*$/, ')'));
+                    else bot.pi_attackStop = `hit_by_other: ${who}`;
+                }
             } else if (interruptsOnHit(act, Boolean(source)))
                 actionRunner.interrupt(`Interrupted: you were hit by ${who}`);
             if (profile.selfDefense !== false && source && ev.kind === 'hostile' && (ev.offset?.distance ?? 99) <= 4.5)

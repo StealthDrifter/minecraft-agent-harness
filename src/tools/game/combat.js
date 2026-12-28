@@ -6,7 +6,7 @@ export function createCombat(ctx) {
     const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
     add(
         'attack',
-        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target do not stop the fight; a hit from anything else, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.',
+        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. It never backs off on its own because of your health; call flee yourself if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             swings: integer(1, 100),
@@ -77,6 +77,7 @@ export function createCombat(ctx) {
             active.on?.('entityDead', onDead);
             active.pi_attackTargetId = a.id;
             active.pi_attackStop = null;
+            active.pi_attackAlsoHitBy = null;
             try {
                 while (!signal?.aborted && Date.now() < until) {
                     if (active.pi_attackStop) {
@@ -137,6 +138,8 @@ export function createCombat(ctx) {
                 active.pi_attackTargetId = null;
                 active.pi_attackStop = null;
             }
+            const alsoHitBy = [...(active.pi_attackAlsoHitBy ?? [])];
+            active.pi_attackAlsoHitBy = null;
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
             const e = active.entities[a.id];
             const alive = e && e.isValid !== false;
@@ -149,6 +152,7 @@ export function createCombat(ctx) {
                 landed,
                 targetDied: died || outcome === 'killed',
                 stoppedBecause: outcome ?? 'timeout',
+                ...(alsoHitBy.length ? { alsoHitBy } : {}),
                 ...(alive
                     ? {
                           distanceNow: r2(active.entity.position.distanceTo(e.position)),
