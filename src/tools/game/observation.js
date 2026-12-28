@@ -23,7 +23,7 @@ export function daylight(t) {
 function standingOn(bot) {
     const p = bot.entity?.position;
     const b = p && bot.blockAt?.(p.offset(0, -0.5, 0));
-    return b && b.name !== 'air' ? b.name : null;
+    return b && b.name !== 'air' ? (b.position ? `${b.name} (y=${b.position.y})` : b.name) : null;
 }
 
 // Raw terrain facts about where you stand: whether anything solid is over your head, and the height

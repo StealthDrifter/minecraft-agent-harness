@@ -150,8 +150,9 @@ test('no_support: structured failure with missingSupport chain and a concrete ne
     assert.deepEqual(f.facts.missingSupport.placeFirst, { x: 2, y: -60, z: 0 });
     assert.deepEqual(f.facts.missingSupport.touchesTarget, { x: 2, y: -58, z: 0 });
     assert.equal(f.facts.missingSupport.blocksNeeded, 3);
-    assert.equal(f.facts.next, 'place(2,-60,0,oak_planks)');
-    assert.ok(f.facts.reason);
+    assert.equal(f.facts.next, 'place_line(2,-60,0,oak_planks,axis=y,count=3)');
+    assert.match(f.facts.reason, /ground \(y=-61\)/);
+    assert.match(f.facts.reason, /or 3 support blocks in a row, starting with place\(2,-60,0,oak_planks\)/);
     const r2 = await w.run('place', { x: 2, y: -57, z: 0, block: 'oak_planks' });
     assert.equal(r2.details.facts.repeat, true);
     assert.deepEqual(w.placed, []);
@@ -538,5 +539,13 @@ test('place into a cell buried in the ground says where the surface is, without 
     const r = await w.run('place', { block: 'oak_planks', x: 3, y: -60, z: 0 });
     assert.equal(failureCode(r), 'occupied_target');
     assert.match(r.content[0].text, /inside the ground .*surface there is at y=-58, so y=-57 would sit on the ground/);
+    assert.deepEqual(w.dug, []);
+});
+test('natural block covered by a built block fails at once instead of digging', async () => {
+    const w = makeWorld([...floor, [1, -60, 0, 'dirt'], [1, -59, 0, 'oak_planks']]);
+    const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'oak_planks' });
+    assert.equal(failureCode(r), 'occupied_target');
+    assert.match(r.details.facts.reason, /covered by oak_planks at y=-59/);
+    assert.equal(r.details.facts.next, 'place(1,-58,0,oak_planks)');
     assert.deepEqual(w.dug, []);
 });

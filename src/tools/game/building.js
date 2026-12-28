@@ -66,12 +66,15 @@ export function createBuilding(ctx) {
         if (!replaceable.includes(target.name) && target.name !== a.block && NATURAL_TERRAIN.test(target.name)) {
             // Buried under more ground (a guessed height): say where the surface is instead of digging down.
             const above = at(active, a.x, a.y + 1, a.z);
-            if (solidSupport(above) && NATURAL_TERRAIN.test(above.name) && !/leaves/.test(above.name)) {
+            if (solidSupport(above) && !/leaves/.test(above.name)) {
                 let top = a.y + 1;
                 while (top < a.y + 40 && solidSupport(at(active, a.x, top + 1, a.z))) top++;
+                const natural = NATURAL_TERRAIN.test(above.name);
                 throw fail(
                     'occupied_target',
-                    `${a.x},${a.y},${a.z} is inside the ground (${target.name}, with ${above.name} above it). The ground surface there is at y=${top}, so y=${top + 1} would sit on the ground.`,
+                    natural
+                        ? `${a.x},${a.y},${a.z} is inside the ground (${target.name}, with ${above.name} above it). The ground surface there is at y=${top}, so y=${top + 1} would sit on the ground.`
+                        : `${a.x},${a.y},${a.z} already holds solid ${target.name}, covered by ${above.name} at y=${a.y + 1}; it already supports what is on it. The solid column there tops out at y=${top}, so y=${top + 1} is the next free cell.`,
                     `place(${a.x},${top + 1},${a.z},${a.block})`,
                     { observed: target.name, surfaceY: top },
                 );
@@ -166,14 +169,24 @@ export function createBuilding(ctx) {
                         break;
                     }
                 }
-                const floats =
-                    groundY != null && cell.y - groundY > 2
-                        ? ` It is ${cell.y - groundY - 1} blocks up in the air: the ground below it is at y=${groundY}, so y=${groundY + 1} would sit on the ground.`
-                        : '';
+                const gap = groundY != null ? cell.y - groundY - 1 : null;
+                // A target floating over ground is usually the top of a wall or pillar: offer the whole
+                // column from the ground up rather than one block, which only moves the gap up by one.
+                const column =
+                    gap != null && gap >= 2 && gap <= 16
+                        ? `place_line(${cell.x},${groundY + 1},${cell.z},${a.block},axis=y,count=${gap})`
+                        : null;
+                const chain = ms?.placeFirst
+                    ? `${ms.blocksNeeded > 1 ? `${ms.blocksNeeded} support blocks in a row, starting with ` : ''}${fmt(a.block, ms.placeFirst)}`
+                    : null;
+                const options = [
+                    column && `${column} fills the ${gap} empty cells between the ground (y=${groundY}) and it`,
+                    chain && (column ? `or ${chain}` : `it needs ${chain}`),
+                ].filter(Boolean);
                 throw fail(
                     'no_support',
-                    `No solid block touches ${k}, so it needs a support block placed first: ${fmt(a.block, ms.placeFirst)}.${floats}`,
-                    fmt(a.block, ms.placeFirst),
+                    `No solid block touches ${k}${options.length ? `: ${options.join('; ')}` : ''}.`,
+                    column ?? (ms?.placeFirst ? fmt(a.block, ms.placeFirst) : 'observe_world'),
                     { missingSupport: ms, ...(groundY != null ? { groundY } : {}) },
                 );
             }
