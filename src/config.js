@@ -178,6 +178,7 @@ export function resolveConfig(
         respawn: bool(raw.respawn),
         allowFlight: bool(raw.allowFlight),
         optionalTools: optionalTools(raw.optionalTools),
+        referenceDir: raw.referenceDir ? path.resolve(cwd, raw.referenceDir) : null,
         quiet: bool(raw.quiet ?? false),
         reconnect: raw.reconnect === undefined ? true : bool(raw.reconnect),
         sandbox: {
@@ -241,6 +242,7 @@ export function toAgentOptions(config) {
         respawn: config.respawn,
         allowFlight: config.allowFlight,
         optionalTools: config.optionalTools,
+        referenceDir: config.referenceDir,
         sandbox: config.sandbox,
         sharedMachineSocket: config.sharedMachineSocket,
         sharedMachinePath: config.sharedMachinePath,

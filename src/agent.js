@@ -16,6 +16,7 @@ import * as world from './skills/world.js';
 import { guardPlayerChat } from './body/chat-guard.js';
 import { MailboxStore } from './comms/mailbox-store.js';
 import { createSharedNotesTools } from './comms/shared-notes.js';
+import { createNotesTools } from './tools/notes-tools.js';
 import { renderPlan } from './comms/plan.js';
 import {
     createGameTools,
@@ -187,6 +188,43 @@ export async function startAgent(settings, options = {}) {
     let myPlan = null;
     // When the current plan step became current, and how many actions you had taken by then, so the
     // observation can say how long you have been on it (plain counts; what to make of them is yours).
+    // A rolling record of your own recent actions and inventory, summarised in each observation as
+    // lastTenMinutes: counts only, the way you would remember what you have been doing lately.
+    const RECENT_MS = 10 * 60 * 1000;
+    const recentTools = [],
+        inventoryHistory = [];
+    const inventoryCounts = () => {
+        const m = {};
+        for (const i of bot?.inventory?.items?.() ?? []) m[i.name] = (m[i.name] ?? 0) + i.count;
+        return m;
+    };
+    const recentSummary = () => {
+        const now = Date.now();
+        while (recentTools.length && now - recentTools[0].t > RECENT_MS) recentTools.shift();
+        while (inventoryHistory.length > 1 && now - inventoryHistory[1].t > RECENT_MS) inventoryHistory.shift();
+        const actions = {},
+            failed = {};
+        let placed = 0;
+        for (const e of recentTools) {
+            actions[e.tool] = (actions[e.tool] ?? 0) + 1;
+            if (!e.ok) failed[e.tool] = (failed[e.tool] ?? 0) + 1;
+            placed += e.placed;
+        }
+        if (!recentTools.length) return null;
+        const then = inventoryHistory[0]?.counts ?? {},
+            nowInv = inventoryCounts(),
+            change = {};
+        for (const k of new Set([...Object.keys(then), ...Object.keys(nowInv)])) {
+            const d = (nowInv[k] ?? 0) - (then[k] ?? 0);
+            if (d) change[k] = d > 0 ? `+${d}` : `${d}`;
+        }
+        return {
+            actions,
+            ...(Object.keys(failed).length ? { failed } : {}),
+            inventoryChange: change,
+            blocksPlaced: placed,
+        };
+    };
     let stepSince = null,
         actionsTaken = 0;
     const planFile = path.join(root, 'plan.json');
@@ -600,6 +638,9 @@ export async function startAgent(settings, options = {}) {
             const leftView = viewLog.drain();
             const teammates = team ? teamView() : [];
             const mine = team ? built.areaOf(name) : null;
+            if (!inventoryHistory.length || Date.now() - inventoryHistory.at(-1).t > 30000)
+                inventoryHistory.push({ t: Date.now(), counts: inventoryCounts() });
+            const recent = team ? recentSummary() : null;
             const state = {
                 ...(alert ? { alert } : {}),
                 ...(orders.length ? { operatorOrders: orders } : {}),
@@ -612,6 +653,7 @@ export async function startAgent(settings, options = {}) {
                       }
                     : {}),
                 ...(mine ? { youBuilt: mine } : {}),
+                ...(recent ? { lastTenMinutes: recent } : {}),
                 ...current.state,
             };
             if (team) {
@@ -748,6 +790,9 @@ export async function startAgent(settings, options = {}) {
                     agent: name,
                 }),
             );
+            tools.push(
+                ...createNotesTools({ file: path.join(root, 'notes.md'), referenceDir: options.referenceDir ?? null }),
+            );
         }
         if (team && options.sharedMachineSocket)
             tools.push(
@@ -868,7 +913,25 @@ export async function startAgent(settings, options = {}) {
                 };
             },
             telemetry: event => {
-                if (event?.tool && !['set_plan', 'observe_world', 'inventory'].includes(event.tool)) actionsTaken++;
+                if (event?.tool && !['set_plan', 'observe_world', 'inventory'].includes(event.tool)) {
+                    actionsTaken++;
+                    let placed = 0;
+                    try {
+                        const r = JSON.parse(String(event.result ?? '{}'))?.result;
+                        placed =
+                            typeof r?.placedCount === 'number'
+                                ? r.placedCount
+                                : r?.placed && !Array.isArray(r.placed)
+                                  ? 1
+                                  : Array.isArray(r?.placed)
+                                    ? r.placed.length
+                                    : 0;
+                    } catch {
+                        placed = 0;
+                    }
+                    if (!['place', 'place_line', 'place_box'].includes(event.tool)) placed = 0;
+                    recentTools.push({ t: Date.now(), tool: event.tool, ok: event.success !== false, placed });
+                }
                 record('tool', event);
                 options.onActivity?.(activityLine(event));
             },
