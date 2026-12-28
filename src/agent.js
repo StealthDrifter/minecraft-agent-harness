@@ -185,6 +185,10 @@ export async function startAgent(settings, options = {}) {
     let lastSaid = null;
     // The agent's own task list (set_plan), kept on disk so a restart does not lose it.
     let myPlan = null;
+    // When the current plan step became current, and how many actions you had taken by then, so the
+    // observation can say how long you have been on it (plain counts; what to make of them is yours).
+    let stepSince = null,
+        actionsTaken = 0;
     const planFile = path.join(root, 'plan.json');
     try {
         if (existsSync(planFile)) myPlan = JSON.parse(readFileSync(planFile, 'utf8'));
@@ -597,6 +601,11 @@ export async function startAgent(settings, options = {}) {
                 ...(leftView.length ? { leftView } : {}),
                 ...(teammates.length ? { teammates } : {}),
                 ...(myPlan ? { myPlan } : {}),
+                ...(myPlan && stepSince && stepSince.task === currentStep(myPlan)
+                    ? {
+                          onCurrentStepFor: `${Math.round((Date.now() - stepSince.at) / 60000)} min, ${actionsTaken - stepSince.actions} actions`,
+                      }
+                    : {}),
                 ...(mine ? { youBuilt: mine } : {}),
                 ...current.state,
             };
@@ -717,6 +726,9 @@ export async function startAgent(settings, options = {}) {
             createPlanTool({
                 set: steps => {
                     myPlan = steps;
+                    const step = currentStep(steps);
+                    if (step !== stepSince?.task)
+                        stepSince = step ? { task: step, at: Date.now(), actions: actionsTaken } : null;
                     atom(planFile, steps);
                     record('plan_set', { steps });
                 },
@@ -851,6 +863,7 @@ export async function startAgent(settings, options = {}) {
                 };
             },
             telemetry: event => {
+                if (event?.tool && !['set_plan', 'observe_world', 'inventory'].includes(event.tool)) actionsTaken++;
                 record('tool', event);
                 options.onActivity?.(activityLine(event));
             },

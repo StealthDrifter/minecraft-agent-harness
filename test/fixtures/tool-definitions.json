@@ -650,112 +650,6 @@
       }
     },
     {
-      "name": "use_item",
-      "label": "use item",
-      "description": "Hold and release the selected item for a finite duration.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "seconds": {
-            "type": "number",
-            "minimum": 0.05,
-            "maximum": 5
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "seconds"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "select_hotbar",
-      "label": "select hotbar",
-      "description": "Select one of your nine hotbar slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 8
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "view_window",
-      "label": "view window",
-      "description": "Read your open container window or inventory slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "click_slot",
-      "label": "click slot",
-      "description": "Ordinary left/right click in your current window, using a slot from view_window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 255
-          },
-          "button": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot",
-          "button"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "close_window",
-      "label": "close window",
-      "description": "Close the current container window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "drop_item",
       "label": "drop item",
       "description": "Drop items. Without `to`: tosses them a little in front of you and steps back so you do not pick them straight up again. With `to` (another agent or player name): walks next to them, tosses the items at them, and reports whether the items were picked up. Items can be picked up by anyone standing nearby.",
@@ -910,7 +804,7 @@
     {
       "name": "open_container",
       "label": "open container",
-      "description": "Open a visible chest/barrel/shulker in reach; inspect contents with view_window. To move items by name use deposit/withdraw instead.",
+      "description": "Open a visible chest/barrel/shulker in reach and list what it holds. To move items by name use deposit/withdraw.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1891,112 +1785,6 @@
       }
     },
     {
-      "name": "use_item",
-      "label": "use item",
-      "description": "Hold and release the selected item for a finite duration.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "seconds": {
-            "type": "number",
-            "minimum": 0.05,
-            "maximum": 5
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "seconds"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "select_hotbar",
-      "label": "select hotbar",
-      "description": "Select one of your nine hotbar slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 8
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "view_window",
-      "label": "view window",
-      "description": "Read your open container window or inventory slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "click_slot",
-      "label": "click slot",
-      "description": "Ordinary left/right click in your current window, using a slot from view_window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 255
-          },
-          "button": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot",
-          "button"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "close_window",
-      "label": "close window",
-      "description": "Close the current container window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "drop_item",
       "label": "drop item",
       "description": "Drop items. Without `to`: tosses them a little in front of you and steps back so you do not pick them straight up again. With `to` (another agent or player name): walks next to them, tosses the items at them, and reports whether the items were picked up. Items can be picked up by anyone standing nearby.",
@@ -2151,7 +1939,7 @@
     {
       "name": "open_container",
       "label": "open container",
-      "description": "Open a visible chest/barrel/shulker in reach; inspect contents with view_window. To move items by name use deposit/withdraw instead.",
+      "description": "Open a visible chest/barrel/shulker in reach and list what it holds. To move items by name use deposit/withdraw.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3250,112 +3038,6 @@
       }
     },
     {
-      "name": "use_item",
-      "label": "use item",
-      "description": "Hold and release the selected item for a finite duration.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "seconds": {
-            "type": "number",
-            "minimum": 0.05,
-            "maximum": 5
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "seconds"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "select_hotbar",
-      "label": "select hotbar",
-      "description": "Select one of your nine hotbar slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 8
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "view_window",
-      "label": "view window",
-      "description": "Read your open container window or inventory slots.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "click_slot",
-      "label": "click slot",
-      "description": "Ordinary left/right click in your current window, using a slot from view_window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "slot": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 255
-          },
-          "button": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 1
-          },
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [
-          "slot",
-          "button"
-        ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "close_window",
-      "label": "close window",
-      "description": "Close the current container window.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "timeout_ms": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 120000
-          }
-        },
-        "required": [],
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "drop_item",
       "label": "drop item",
       "description": "Drop items. Without `to`: tosses them a little in front of you and steps back so you do not pick them straight up again. With `to` (another agent or player name): walks next to them, tosses the items at them, and reports whether the items were picked up. Items can be picked up by anyone standing nearby.",
@@ -3510,7 +3192,7 @@
     {
       "name": "open_container",
       "label": "open container",
-      "description": "Open a visible chest/barrel/shulker in reach; inspect contents with view_window. To move items by name use deposit/withdraw instead.",
+      "description": "Open a visible chest/barrel/shulker in reach and list what it holds. To move items by name use deposit/withdraw.",
       "parameters": {
         "type": "object",
         "properties": {

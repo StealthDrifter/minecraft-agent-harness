@@ -26,11 +26,15 @@ export function createContainers(ctx) {
     );
     add(
         'open_container',
-        'Open a visible chest/barrel/shulker in reach; inspect contents with view_window. To move items by name use deposit/withdraw instead.',
+        'Open a visible chest/barrel/shulker in reach and list what it holds. To move items by name use deposit/withdraw.',
         coords,
         async (a, { bot: active, signal }) => {
-            await openWindow(active, blockAt(active, a), signal);
-            return { opened: true };
+            const block = blockAt(active, a);
+            const win = await openWindow(active, block, signal);
+            const items = win?.containerItems?.() ?? [];
+            // Leave it open only when the raw window tools are enabled to work in it.
+            if (!ctx.optionalTools?.includes('click_slot')) win?.close?.();
+            return { opened: true, at: xyz(block), contents: contentsOf(items), slotsUsed: items.length };
         },
         body,
     );

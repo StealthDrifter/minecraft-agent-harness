@@ -149,6 +149,7 @@ export function createGameTools({
         runner,
         tools,
         built,
+        optionalTools,
     };
     for (const build of BUILDERS) Object.assign(ctx, build(ctx));
     for (const spec of extraTools) {
