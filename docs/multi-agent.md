@@ -116,11 +116,18 @@ context. Staggering helps because requests then rarely mix prompt processing wit
 ## Village run on OpenRouter
 
 `examples/village-openrouter.json` starts four independent villagers (Ada, Bram, Cleo, Dov) on a hosted model, with the
-objective of following the operator and otherwise building a small village together. Set `OPENROUTER_API_KEY`, then:
+objective of following the operator and otherwise building a small village together. It uses DeepSeek V4.1 Flash 1214
+through OpenRouter's chat completions route (`api: "chat"`), pinned to one provider so prompt caching keeps working, with
+a cache key per agent and `place_box` enabled. In testing (4 agents, 20 minutes, "build a village" order) it built four
+houses around a square, two with roofs and doors, for about $0.15, with about 90% of each request read from cache. Put
+your OpenRouter key in `MODEL_API_KEY`, then:
 
 ```sh
-npm start -- team examples/village-openrouter.json
+MODEL_API_KEY=... npm start -- team examples/village-openrouter.json
 ```
+
+Costs grow with agents and run length (a 5-agent and a 3-agent run of 20 minutes together cost about $0.38); each reply's `usage` reports
+`cacheRead`, which should be most of the input after an agent's first few turns.
 
 Hosted models avoid the slowdown a single local GPU shows when several agents prefill and decode at the same time.
 You can still mix: put `baseUrl` and `contextWindow` at the top of the file for local agents and set `"baseUrl": ""` on
