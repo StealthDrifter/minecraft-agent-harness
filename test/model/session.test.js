@@ -1526,6 +1526,11 @@ test('api chat routes through chat completions and merges requestBody into every
             prompt_cache_key: 'mc-one',
         });
         assert.equal('thinking_budget_tokens' in (await send('off')), false);
+        // After a turn cut off while thinking, the marker becomes a reasoning cap and is not sent itself.
+        calls.provider.config.streamSimple(model, { messages: [] }, { reasoning: 'medium' });
+        const brief = await calls.stream[2].onPayload({ model: 'x', __briefThinking: true }, model);
+        assert.deepEqual(brief.reasoning, { max_tokens: 1024 });
+        assert.equal('__briefThinking' in brief, false);
         assert.equal(calls.stream[2].reasoningEffort, undefined);
         assert.equal(calls.stream[2].maxTokens, 4096);
     } finally {

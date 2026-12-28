@@ -112,6 +112,9 @@ export function markChatBreakpoints(payload) {
     return { messages: out, prompt_cache_options: { mode: 'explicit' } };
 }
 
+// Payload marker set by the session after a cut-off turn; the chat route turns it into a reasoning cap.
+export const BRIEF_THINKING = '__briefThinking';
+
 // "{agent}" in requestBody strings becomes the agent's id, e.g. a per-agent prompt_cache_key.
 const withAgent = (value, agent) =>
     typeof value === 'string'
@@ -156,13 +159,25 @@ async function registerBudgetedModel(modelRuntime, m, options, modules) {
                 reasoningEffort: undefined,
                 maxTokens: Math.min(streamOptions?.maxTokens ?? model.maxTokens, model.maxTokens),
                 onPayload: async (params, target) => {
-                    const base = (await previous?.(params, target)) ?? params;
+                    const { [BRIEF_THINKING]: brief, ...base } = (await previous?.(params, target)) ?? params;
+                    const body = withAgent(m.requestBody ?? {}, options.agentId);
+                    // The previous turn ran out of output tokens while still thinking: leave room to act.
+                    const cap = Math.max(128, Math.floor((streamOptions?.maxTokens ?? model.maxTokens ?? 2048) / 4));
                     return {
                         ...base,
                         ...(Number.isInteger(m.thinkingBudgetTokens)
-                            ? { thinking_budget_tokens: off ? 0 : m.thinkingBudgetTokens }
+                            ? {
+                                  thinking_budget_tokens: off
+                                      ? 0
+                                      : brief
+                                        ? Math.min(m.thinkingBudgetTokens, cap)
+                                        : m.thinkingBudgetTokens,
+                              }
                             : {}),
-                        ...withAgent(m.requestBody ?? {}, options.agentId),
+                        ...body,
+                        ...(brief && !off && !Number.isInteger(m.thinkingBudgetTokens)
+                            ? { reasoning: { max_tokens: cap } }
+                            : {}),
                         ...(m.api === 'chat' && m.cacheBreakpoints !== false ? markChatBreakpoints(base) : {}),
                     };
                 },
@@ -668,11 +683,19 @@ class MinecraftSession {
                 base = rest;
             }
             if (/claude/i.test(String(base?.model ?? model?.id ?? ''))) return anthropicPayload(base);
+            // After a turn that spent the whole output limit thinking and never acted, the chat route
+            // caps the next request's reasoning (see BRIEF_THINKING) until the agent acts again.
+            if (this.overthought && Array.isArray(base?.messages)) base = { ...base, [BRIEF_THINKING]: true };
             return this.options.cacheBreakpoint === false ? base : markCacheBreakpoint(base);
         };
         this.unsubscribe = this.session.subscribe(event => {
             if (event.type === 'tool_execution_end' && this.active?.stop === 'wait') this.abortAgent();
             if (event.type === 'message_end' && event.message?.role === 'assistant') {
+                const acted = (event.message.content ?? []).some(c => c?.type === 'toolCall');
+                if (event.message.stopReason === 'length' && !acted) {
+                    this.overthought = (this.overthought ?? 0) + 1;
+                    this.diagnose({ event: 'cut_off_before_acting', streak: this.overthought });
+                } else if (acted) this.overthought = 0;
                 metric(this.options.onModelMessage, event.message);
                 const said = textOf(event.message).trim();
                 if (said) metric(this.options.onText, said);
