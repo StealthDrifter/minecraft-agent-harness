@@ -1,5 +1,5 @@
 import { abortError, failWith, unknownName } from './failures.js';
-import { NATURAL_TERRAIN, SAFE_DROP, fmtDrop, openDropBelow } from './guards.js';
+import { NATURAL_TERRAIN, SAFE_DROP, fmtDrop, guardBuiltBlocks, openDropBelow } from './guards.js';
 import { gatherSkips, posKey, requireFunction, settleInventory, untilAbort } from './runtime.js';
 import { coords, count, name, object } from './schema.js';
 
@@ -273,21 +273,58 @@ export function createGathering(ctx) {
         },
         { ...body, required: ['block', 'count'] },
     );
-    async function digToward(active, pos, signal) {
+    // Dig out the natural blocks on the line from your eyes to a hidden block, as a player would.
+    // A block further down than arm's reach gets a sloping tunnel: dig what is in reach along that
+    // line, step down into it, and repeat. Stops at built blocks, unbreakable blocks and lava.
+    async function digToward(active, pos, signal, { Movements, goals } = {}) {
         const centre = pos.offset(0.5, 0.5, 0.5);
-        for (let i = 0; i < 6; i++) {
+        if (typeof active.world?.raycast !== 'function') return;
+        const dug = [];
+        const lavaBeside = q =>
+            [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ].some(([dx, dy, dz]) => /lava/.test(active.blockAt(q.offset(dx, dy, dz))?.name ?? ''));
+        const stepIn = async () => {
+            if (!Movements || !goals || !active.pathfinder?.goto) return false;
+            const from = active.entity.position.clone();
+            for (const goal of [
+                new goals.GoalNear(pos.x, pos.y, pos.z, 2),
+                ...dug
+                    .slice()
+                    .reverse()
+                    .map(q => new goals.GoalBlock(q.x, q.y, q.z)),
+            ].slice(0, 3)) {
+                try {
+                    active.pathfinder.setMovements(guardBuiltBlocks(active, new Movements(active)));
+                    await withDeadline(active, active.pathfinder.goto(goal), 6000);
+                } catch {
+                    if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                }
+                if (active.entity.position.distanceTo(from) > 0.7) return true;
+            }
+            return false;
+        };
+        for (let i = 0; i < 14; i++) {
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
             const eye = active.entity.position.offset(0, active.entity.eyeHeight ?? 1.62, 0);
             const d = eye.distanceTo(centre);
-            if (d > 4.5 || typeof active.world?.raycast !== 'function') return;
             const hit = active.world.raycast(eye, centre.minus(eye).normalize(), d + 0.5);
-            if (!hit || hit.position.equals(pos)) return;
+            const clear = !hit || hit.position.equals(pos);
+            if (clear || eye.distanceTo(hit.position.offset(0.5, 0.5, 0.5)) > 4.5) {
+                if (d <= 4.5 || !(await stepIn())) return;
+                continue;
+            }
             if (!NATURAL_TERRAIN.test(hit.name) || ctx.built?.has(hit.position)) return;
             const b = active.blockAt(hit.position);
-            if (!b || b.diggable === false) return;
+            if (!b || b.diggable === false || lavaBeside(hit.position)) return;
             const tool = active.pathfinder?.bestHarvestTool?.(b);
             if (tool) await active.equip(tool, 'hand');
             await untilAbort(active.dig(b, true), signal);
+            dug.push(hit.position.clone());
         }
     }
     function crafted(active, wanted, types) {
@@ -390,7 +427,8 @@ export function createGathering(ctx) {
         }
         // A buried block, or one in view but blocked from where you ended up: dig out the natural blocks
         // between your eyes and it, as a player would.
-        if (hidden || !inReach(active.blockAt(pos) ?? block)) await digToward(active, pos, signal);
+        if (hidden || !inReach(active.blockAt(pos) ?? block))
+            await digToward(active, pos, signal, { Movements, goals });
         const fresh = active.blockAt(pos);
         if (!fresh || fresh.name !== block.name)
             return { code: 'action_failed', reason: `changed to ${fresh?.name ?? 'unloaded'} before mining` };
