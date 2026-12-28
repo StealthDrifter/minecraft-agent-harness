@@ -8,7 +8,8 @@ import { installDifficulty, currentDifficulty } from './body/difficulty.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { initBot } from './body/bot.js';
+import { initBot, isHostile } from './body/bot.js';
+import { WEAPON, breakOffHealth, reflexChoice } from './body/reflex.js';
 import * as skills from './skills/skills.js';
 import * as survival from './skills/survival.js';
 import * as perception from './skills/perception.js';
@@ -677,8 +678,9 @@ export async function startAgent(settings, options = {}) {
                 ? await loadToolsModule(options.toolsModule, { bot, name, team, options: options.toolOptions ?? {} })
                 : [];
         // Self-defense reflex: a hostile mob hitting you in melee range while you are not doing
-        // anything gets swung at for up to 10 s (holding your ground), the way a player's hands react
-        // before they have thought it through. Any action you choose takes over at once.
+        // anything gets swung at for up to 10 s (holding your ground), or run from when the fight is
+        // one you are losing (see body/reflex.js), the way a player's hands react before they have
+        // thought it through. Any action you choose takes over at once.
         // Off with "selfDefense": false.
         let reflexBusy = false;
         defendReflex = (id, by) => {
@@ -689,11 +691,58 @@ export async function startAgent(settings, options = {}) {
                 const stop = new AbortController();
                 const yieldTo = () => stop.abort(new Error('reflex yielded'));
                 bot.once('pi_action_requested', yieldTo);
+                const flee = gameTools.find(t => t.name === 'flee');
+                const me = bot.entity?.position;
+                const hostilesNear = Object.values(bot.entities ?? {}).filter(
+                    e => e !== bot.entity && isHostile(e) && me && e.position?.distanceTo?.(me) <= 8,
+                ).length;
+                const armed = (bot.inventory?.items?.() ?? []).some(i => WEAPON.test(i.name));
+                const choice = flee ? reflexChoice({ health: bot.health, hostilesNear, armed }) : 'fight';
+                let brokeOff = false;
+                const onHealth = () => {
+                    if (bot.health <= breakOffHealth(armed) && !brokeOff) {
+                        brokeOff = true;
+                        stop.abort(new Error('reflex breaking off'));
+                    }
+                };
                 try {
                     if (!attack || actionRunner.status.active || !(bot.health > 0) || !bot.entities?.[id]) return;
+                    if (choice === 'flee') {
+                        const out = await flee.execute('reflex', { id, seconds: 12 }, stop.signal);
+                        const r = out?.details?.result ?? out?.details ?? {};
+                        record('reflex', { by, id, choice, hostilesNear, armed, result: r });
+                        if (r.error || r.cancelled) return;
+                        runner?.enqueue(
+                            {
+                                kind: 'reflex',
+                                text: `Your reflexes made you run from ${by} ${id} (${hostilesNear} hostile${hostilesNear === 1 ? '' : 's'} near, health ${Math.round(bot.health)}/20${armed ? '' : ', no weapon'}).`,
+                            },
+                            { key: 'reflex', urgent: false },
+                        );
+                        return;
+                    }
+                    bot.on('health', onHealth);
                     const out = await attack.execute('reflex', { id, chase: false, seconds: 10 }, stop.signal);
+                    bot.off('health', onHealth);
+                    if (brokeOff && flee && bot.health > 0) {
+                        const away = new AbortController();
+                        const yieldRun = () => away.abort(new Error('reflex yielded'));
+                        bot.once('pi_action_requested', yieldRun);
+                        const run = await flee
+                            .execute('reflex', { id, seconds: 12 }, away.signal)
+                            .finally(() => bot.off('pi_action_requested', yieldRun));
+                        record('reflex', { by, id, choice: 'broke_off', result: run?.details?.result ?? {} });
+                        runner?.enqueue(
+                            {
+                                kind: 'reflex',
+                                text: `Your reflexes swung back at ${by} ${id}, then ran when your health fell to ${Math.round(bot.health)}/20.`,
+                            },
+                            { key: 'reflex', urgent: false },
+                        );
+                        return;
+                    }
                     const r = out?.details?.result ?? out?.details ?? {};
-                    record('reflex', { by, id, result: r });
+                    record('reflex', { by, id, choice, result: r });
                     // Gave way to the agent's own action, or never got a swing in: nothing worth saying.
                     if (r.error || r.cancelled || !(r.swings > 0)) return;
                     runner?.enqueue(
@@ -707,6 +756,7 @@ export async function startAgent(settings, options = {}) {
                     // Yielded to the agent's own action, or the fight ended early; nothing to report.
                 } finally {
                     bot.off('pi_action_requested', yieldTo);
+                    bot.off('health', onHealth);
                     reflexBusy = false;
                 }
             }, 300);
