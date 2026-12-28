@@ -265,6 +265,23 @@ test('a door under a filled cell fails at once and names the block above', async
     assert.match(r.content[0].text, /two blocks tall.*2,-59,0.*oak_planks/);
     assert.deepEqual(w.placed, []);
 });
+test('scaffold uses the planks you have plenty of rather than a few dirt', async () => {
+    const pillar = [];
+    for (let y = -60; y <= -55; y++) pillar.push([0, y, 3]);
+    const w = makeWorld([...floor, ...pillar], {
+        mode: 'survival',
+        at: [0.5, -60, -6.5],
+        path: (m, g) => (g.y === -60 ? 'success' : 'noPath'),
+    });
+    w.b.inventory.items = () => [
+        { name: 'dirt', type: 2, count: 3, slot: 36 },
+        { name: 'oak_planks', type: 1, count: 40, slot: 37 },
+    ];
+    const r = await w.run('place', { x: 0, y: -54, z: 3, block: 'oak_planks' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.movement.mode, 'scaffold');
+    assert.ok(r.details.result.movement.scaffoldPlaced >= 4, JSON.stringify(r.details.result.movement));
+});
 test('air is rejected (place never removes)', async () => {
     const w = makeWorld(floor);
     const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'air' });

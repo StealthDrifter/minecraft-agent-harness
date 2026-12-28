@@ -283,10 +283,16 @@ export function createPlacement(ctx) {
     const SCAFFOLD_PREFS = ['dirt', 'cobblestone', 'cobbled_deepslate', 'netherrack'];
     function scaffoldName(active) {
         if (active.game?.gameMode === 'creative') return SCAFFOLD;
-        const items = active.inventory?.items?.() ?? [];
-        for (const n of SCAFFOLD_PREFS) if (items.some(i => i.name === n)) return n;
-        const planks = items.filter(i => /_planks$/.test(i.name)).sort((p, q) => q.count - p.count)[0];
-        return planks?.name ?? SCAFFOLD;
+        const counts = new Map();
+        for (const i of active.inventory?.items?.() ?? [])
+            if (SCAFFOLD_PREFS.includes(i.name) || /_planks$/.test(i.name))
+                counts.set(i.name, (counts.get(i.name) ?? 0) + i.count);
+        // Dirt or rubble when there is enough for a real tower; otherwise whatever you carry most of
+        // (3 dirt and 59 planks means a planks tower, not a 3-block one).
+        const plenty = SCAFFOLD_PREFS.find(n => (counts.get(n) ?? 0) >= 8);
+        if (plenty) return plenty;
+        const most = [...counts].sort((p, q) => q[1] - p[1])[0];
+        return most?.[0] ?? SCAFFOLD;
     }
     const tooCloseToPlace = (feet, cell) =>
         Math.hypot(feet.x - cell.x, feet.y - cell.y, feet.z - cell.z) < 1.1 ||
