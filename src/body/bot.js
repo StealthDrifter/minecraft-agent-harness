@@ -110,6 +110,31 @@ export function throttleMovementPackets(client, intervalMs = 50, clock = { now: 
     return client;
 }
 
+// mineflayer-pathfinder's bestHarvestTool returns the first item in the inventory when nothing digs
+// faster than a bare hand (dirt, sand, leaves), and equips it without the lock its scaffold placing
+// uses. A dig and a pillar step in the same tick then race, and the scaffold click can go out with
+// that item held: agents lost every plank they carried to blocks placed in shafts. Only return an
+// item that really digs faster than an empty hand.
+export function onlyRealTools(bot) {
+    const pick = bot.pathfinder?.bestHarvestTool;
+    if (typeof pick !== 'function' || pick.pi_realToolsOnly) return;
+    const guarded = block => {
+        const tool = pick(block);
+        if (!tool || !block?.digTime) return tool;
+        try {
+            const effects = bot.entity?.effects;
+            return block.digTime(tool.type, false, false, false, [], effects) <
+                block.digTime(null, false, false, false, [], effects)
+                ? tool
+                : null;
+        } catch {
+            return tool;
+        }
+    };
+    guarded.pi_realToolsOnly = true;
+    bot.pathfinder.bestHarvestTool = guarded;
+}
+
 export function initBot(username) {
     mc_version = settings.minecraft_version;
     const options = {
@@ -145,6 +170,9 @@ export function initBot(username) {
     };
 
     bot.loadPlugin(pathfinder);
+    // Plugins are injected after login, so bot.pathfinder only exists from then on.
+    bot.once('login', () => onlyRealTools(bot));
+    bot.once('spawn', () => onlyRealTools(bot));
     bot.loadPlugin(pvp);
     bot.loadPlugin(collectblock);
     bot.once('resourcePack', () => {
