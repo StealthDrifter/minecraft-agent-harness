@@ -742,6 +742,37 @@ export function createBuilding(ctx) {
                     { builtBy: names, overlap: theirs.slice(0, 6).map(o => o.at) },
                 );
             }
+            // The same mix-up with the same block: a teammate's planks in this box's cells look already
+            // done, and the new wall cuts through their room (r66: two overlapping houses). New cells
+            // strictly inside a teammate's structure, below its top layer, mean a different site;
+            // finishing their walls (cells on its edge) or roofing it (its top layer) is help and allowed.
+            if (ctx.built?.areaOf) {
+                const mates = new Set();
+                for (const c of cells) {
+                    const by = at(active, c.x, c.y, c.z)?.name === a.block ? ctx.built.builder?.(c) : null;
+                    if (by && by !== me) mates.add(by);
+                }
+                for (const who of mates) {
+                    const area = ctx.built.areaOf(who);
+                    if (!area) continue;
+                    const inside = cells.filter(
+                        c =>
+                            at(active, c.x, c.y, c.z)?.name !== a.block &&
+                            c.x > area.from.x &&
+                            c.x < area.to.x &&
+                            c.z > area.from.z &&
+                            c.z < area.to.z &&
+                            c.y >= area.from.y &&
+                            c.y < area.to.y,
+                    );
+                    if (inside.length)
+                        throw failWith(
+                            'occupied_target',
+                            `This box cuts through what ${who} built (x ${area.from.x}..${area.to.x}, z ${area.from.z}..${area.to.z}): ${inside.length} of its new cells would go inside their structure (first at ${cellKey(inside[0])}). To help ${who}, use the same box as their walls; otherwise pick a site beside it that does not touch it.`,
+                            { builtBy: [who], area: { from: area.from, to: area.to }, inside: inside.slice(0, 6) },
+                        );
+                }
+            }
             if (obstructed.length && obstructed.length * 2 > obstructed.length + cells.length)
                 throw failWith(
                     'occupied_target',

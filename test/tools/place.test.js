@@ -535,6 +535,48 @@ test('place_box with the whole box inside the ground refuses fast and gives the 
     assert.deepEqual(w.dug, []);
 });
 
+test("place_box refuses a box whose new wall cuts through a teammate's house, but allows finishing or roofing it", async () => {
+    // Bram's house: walls x 0..4, z 0..4, y -60..-58 (all four sides).
+    const theirs = new Map();
+    for (let x = 0; x <= 4; x++)
+        for (let z = 0; z <= 4; z++)
+            for (let y = -60; y <= -58; y++)
+                if (x === 0 || x === 4 || z === 0 || z === 4) theirs.set(`${x},${y},${z}`, 'oak_planks');
+    const built = {
+        has: p => theirs.has(`${p.x},${p.y},${p.z}`),
+        builder: p => (theirs.has(`${p.x},${p.y},${p.z}`) ? 'Bram' : null),
+        areaOf: who =>
+            who === 'Bram' ? { blocks: theirs.size, from: { x: 0, y: -60, z: 0 }, to: { x: 4, y: -58, z: 4 } } : null,
+    };
+    const blocks = [...floor, ...[...theirs.keys()].map(k => [...k.split(',').map(Number), 'oak_planks'])];
+    // Shifted one block west: its east wall (x=3) runs through Bram's room.
+    let w = makeWorld(blocks, { at: [-6.5, -60, -6.5], built });
+    let r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: -1,
+        y1: -60,
+        z1: 0,
+        x2: 3,
+        y2: -58,
+        z2: 4,
+        shape: 'walls',
+    });
+    assert.equal(failureCode(r), 'occupied_target', JSON.stringify(r.details).slice(0, 400));
+    assert.match(r.content[0].text, /cuts through what Bram built/);
+    assert.equal(w.placed.length, 0);
+    // Roofing Bram's house (the layer above his walls) is help.
+    w = makeWorld(blocks, { at: [-6.5, -60, -6.5], built });
+    r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -57, z1: 0, x2: 4, y2: -57, z2: 4, shape: 'solid' });
+    assert.doesNotMatch(r.content[0].text, /cuts through/);
+    // Finishing his walls with his own box is help too.
+    w = makeWorld(
+        blocks.filter(b => !(b[0] === 2 && b[2] === 0 && b[1] === -58)),
+        { at: [-6.5, -60, -6.5], built },
+    );
+    r = await w.run('place_box', { block: 'oak_planks', x1: 0, y1: -60, z1: 0, x2: 4, y2: -58, z2: 4, shape: 'walls' });
+    assert.doesNotMatch(r.content[0].text, /cuts through/);
+});
+
 test('place_box refuses a box that overlaps blocks a teammate built, naming them', async () => {
     const theirs = new Set(['1,-60,0', '1,-59,0']);
     const built = {
