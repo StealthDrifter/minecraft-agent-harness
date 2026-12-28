@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { initBot, isHostile } from './body/bot.js';
-import { WEAPON, breakOffHealth, reflexChoice } from './body/reflex.js';
+import { RANGED, WEAPON, breakOffHealth, reflexChoice } from './body/reflex.js';
 import * as skills from './skills/skills.js';
 import * as survival from './skills/survival.js';
 import * as perception from './skills/perception.js';
@@ -485,8 +485,14 @@ export async function startAgent(settings, options = {}) {
                 }
             } else if (interruptsOnHit(act, Boolean(source)))
                 actionRunner.interrupt(`Interrupted: you were hit by ${who}`);
-            if (profile.selfDefense !== false && source && ev.kind === 'hostile' && (ev.offset?.distance ?? 99) <= 4.5)
-                defendReflex(source.id, ev.by);
+            const shooter = RANGED.test(source?.name ?? '');
+            if (
+                profile.selfDefense !== false &&
+                source &&
+                ev.kind === 'hostile' &&
+                ((ev.offset?.distance ?? 99) <= 4.5 || (shooter && (ev.offset?.distance ?? 99) <= 24))
+            )
+                defendReflex(source.id, ev.by, shooter);
             bot.emit('pi_hit', {
                 by: ev.by,
                 id: ev.id,
@@ -683,7 +689,7 @@ export async function startAgent(settings, options = {}) {
         // thought it through. Any action you choose takes over at once.
         // Off with "selfDefense": false.
         let reflexBusy = false;
-        defendReflex = (id, by) => {
+        defendReflex = (id, by, ranged = false) => {
             if (reflexBusy) return;
             reflexBusy = true;
             setTimeout(async () => {
@@ -697,7 +703,7 @@ export async function startAgent(settings, options = {}) {
                     e => e !== bot.entity && isHostile(e) && me && e.position?.distanceTo?.(me) <= 8,
                 ).length;
                 const armed = (bot.inventory?.items?.() ?? []).some(i => WEAPON.test(i.name));
-                const choice = flee ? reflexChoice({ health: bot.health, hostilesNear, armed }) : 'fight';
+                const choice = flee ? reflexChoice({ health: bot.health, hostilesNear, armed, ranged }) : 'fight';
                 let brokeOff = false;
                 const onHealth = () => {
                     if (bot.health <= breakOffHealth(armed) && !brokeOff) {

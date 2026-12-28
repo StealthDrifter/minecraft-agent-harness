@@ -1,8 +1,11 @@
 // What a player's hands do when a mob hits them before they have thought it through: swing back at a
 // fair fight, run from one they are losing (low health, outnumbered, or bare-handed against a group).
 export const WEAPON = /_(sword|axe)$/;
+// Mobs that hurt you from a distance; being shot is a reason to get out of sight, not to swing.
+export const RANGED = /^(skeleton|stray|bogged|pillager|witch|blaze|ghast|breeze)$/;
 
-export function reflexChoice({ health, hostilesNear, armed }) {
+export function reflexChoice({ health, hostilesNear, armed, ranged = false }) {
+    if (ranged) return 'flee';
     if (!(health > 8)) return 'flee';
     if (hostilesNear >= 3) return 'flee';
     // Bare hands take ~20 swings to kill a zombie; only worth it alone and healthy.
