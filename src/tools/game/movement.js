@@ -97,9 +97,9 @@ export function createMovement(ctx) {
     }
     add(
         'go_to',
-        'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. Failures explain why and suggest a next step.',
+        'Walk to coordinates. May dig through natural terrain (dirt, stone, sand, leaves...) and pillar up with dirt/cobblestone from your inventory; never breaks built blocks. Stops within `distance` blocks of the target (default 2) and reports where it actually stopped. A target inside the ground more than 8 blocks away means the surface above it. If you are down a hole or in a cave and no route up is found, it climbs out to the surface first and tries again. Failures explain why and suggest a next step.',
         { ...coords, distance: number(0.5, 8) },
-        async (asked, { bot: active, signal }) => {
+        async (asked, { bot: active, signal, deadline }) => {
             const tolerance = asked.distance ?? 2;
             // A target buried in natural ground (a guessed height) is taken to mean "that spot on the map":
             // walk to the surface above it instead of searching for a dig route down to it.
@@ -125,6 +125,30 @@ export function createMovement(ctx) {
                 if (!(await shuffleAside(active, a, signal))) break;
                 active.output = '';
             }
+            // Down a shaft or in a cave the pathfinder often finds no way up to a target on the
+            // surface. Climb out first, the way return_to_surface does, then try once more.
+            let surfaced = null;
+            const left = () => (deadline ?? Date.now() + 90000) - Date.now();
+            if (!reached && !signal?.aborted && a.y > Math.floor(active.entity.position.y) + 3 && left() > 35000) {
+                try {
+                    const up = await toSurface(active, signal, Math.min(60000, left() - 25000));
+                    if (up && !up.alreadyAtSurface && up.climbed > 0) surfaced = { from: up.from, to: up.position };
+                } catch (error) {
+                    if (signal?.aborted) throw signal.reason ?? error;
+                }
+                if (surfaced && !signal?.aborted) {
+                    active.output = '';
+                    watch = stallWatch(active);
+                    prog = progressWatch(active, a, { idleMs: 8000, noGainMs: 30000 });
+                    try {
+                        reached = await requireFunction(skills, 'goToPosition')(active, a.x, a.y, a.z, tolerance);
+                    } finally {
+                        watch.stop();
+                        prog.stop();
+                    }
+                    if (watch.stalled || prog.stalled) reached = false;
+                }
+            }
             const p = active.entity?.position;
             const round = v => Math.round(v * 100) / 100;
             const facts = {
@@ -139,6 +163,7 @@ export function createMovement(ctx) {
                 stoppedAt: p ? { x: round(p.x), y: round(p.y), z: round(p.z) } : null,
                 distanceToTarget: p ? round(Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z)) : null,
                 eyeY: p ? round(p.y + (active.entity.eyeHeight ?? 1.62)) : null,
+                ...(surfaced ? { climbedOutFirst: surfaced } : {}),
             };
             if (!reached) {
                 const out = String(active.output || '');
@@ -232,7 +257,11 @@ export function createMovement(ctx) {
         'return_to_surface',
         'Get back up to ground level from a hole, pit, shaft or cave. Works out the ground height around you, then walks, digs or climbs to the nearest spot at that height under open sky (it may dig natural blocks such as stone and dirt and place dirt/cobblestone to climb). Never breaks planks, bricks, glass or other built blocks. Does nothing if you are already at ground level.',
         {},
-        async (a, { bot: active, signal }) => {
+        (a, { bot: active, signal }) => toSurface(active, signal),
+        body,
+    );
+    async function toSurface(active, signal, budgetMs = 112000) {
+        {
             const natural =
                 /^(stone|dirt|grass_block|coarse_dirt|rooted_dirt|podzol|mud|clay|gravel|sand|red_sand|sandstone|red_sandstone|andesite|diorite|granite|deepslate|tuff|calcite|dripstone_block|pointed_dripstone|moss_block|smooth_basalt|short_grass|tall_grass|fern|.*_ore|.*terracotta|snow|snow_block|ice|packed_ice|.*leaves)$/;
             const groundRe =
@@ -324,7 +353,7 @@ export function createMovement(ctx) {
                     surfaceY,
                     note: `Already at ground level (${groundNote}). Nothing to do.`,
                 };
-            const deadline = Date.now() + 112000,
+            const deadline = Date.now() + Math.min(112000, budgetMs),
                 sleep = ms => new Promise(r => setTimeout(r, ms));
             let method = null,
                 why = null,
@@ -527,9 +556,8 @@ export function createMovement(ctx) {
             if (method) return result;
             if (Math.floor(P.y + 0.01) > y0) return { ...result, stoppedBecause: why ?? 'time limit' };
             throw new Error(`return_to_surface made no progress (${groundNote}): ${why ?? 'time limit'}`);
-        },
-        body,
-    );
+        }
+    }
     const doorProps = b => b?.getProperties?.() ?? b?._properties ?? {};
     const doorKind = b =>
         /_fence_gate$/.test(b.name) ? 'fence_gate' : /_trapdoor$/.test(b.name) ? 'trapdoor' : 'door';
