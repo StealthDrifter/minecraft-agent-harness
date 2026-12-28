@@ -54,6 +54,7 @@ function setup(extra = {}) {
     const tools = createGameTools({
         bot: b,
         observe: async () => ({ state: { visible: true }, frame: null }),
+        optionalTools: ['move', 'look'],
         ...extra,
     });
     return {

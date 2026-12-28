@@ -26,7 +26,7 @@ These are the tools the model sees. Each call returns structured JSON; failures 
 
 `fly_to` is added for creative-mode agents started with `--allow-flight`.
 
-`place_box` and `shelter` bundle many basic actions into one call, so they are offered only when a config lists them: `"optionalTools": ["place_box", "shelter"]` (either or both). The raw window and hand controls `view_window`, `click_slot`, `close_window`, `select_hotbar` and `use_item` are optional the same way: `deposit`, `withdraw`, `craft`, `smelt`, `equip` and `eat` cover what agents use them for, and leaving them out keeps about 1k tokens of schemas out of every prompt. Without them agents build with `place` and `place_line` and get through the night with the basic tools, as a player would. With slow local models `place_box` saves many turns per build.
+`place_box` and `shelter` bundle many basic actions into one call, so they are offered only when a config lists them: `"optionalTools": ["place_box", "shelter"]` (either or both). The raw window and hand controls `view_window`, `click_slot`, `close_window`, `select_hotbar` and `use_item`, and the facing-relative `move` and `look`, are optional the same way: `deposit`, `withdraw`, `craft`, `smelt`, `equip` and `eat` cover what agents use them for, and leaving them out keeps about 1k tokens of schemas out of every prompt. Without them agents build with `place` and `place_line` and get through the night with the basic tools, as a player would. With slow local models `place_box` saves many turns per build.
 
 ## Building and mining
 

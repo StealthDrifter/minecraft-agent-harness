@@ -62,6 +62,7 @@ test('a hit during move is reported in the completed result and the listener is 
     const tools = createGameTools({
         bot: b,
         skills,
+        optionalTools: ['move'],
         actionRunner: runner,
         observe: async () => ({ state: {}, frame: null }),
     });

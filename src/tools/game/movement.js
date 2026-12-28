@@ -2,6 +2,22 @@ import { abortError, failWith, withFailureCode } from './failures.js';
 import { DOORISH, NATURAL_TERRAIN, doorOpen, fmtDrop, guardBuiltBlocks } from './guards.js';
 import { actionBoundaries, allowedGameMode, flyCooperatively, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, number } from './schema.js';
+import { Vec3 } from 'vec3';
+
+// The standing height on open ground at column x,z near y0: one above the highest solid,
+// non-tree block within 24 blocks up or down that has two free cells over it. null if unloaded.
+function openGroundY(active, x, z, y0) {
+    const at = y => active.blockAt?.(new Vec3(x, y, z));
+    const free = b => b && b.boundingBox !== 'block' && !/water|lava/.test(b.name);
+    for (let y = y0 + 24; y >= y0 - 24; y--) {
+        const b = at(y);
+        if (!b) continue;
+        if (b.boundingBox === 'block' && !/(_leaves|_log|_wood)$/.test(b.name))
+            return free(at(y + 1)) && free(at(y + 2)) ? y + 1 : null;
+        if (/water|lava/.test(b.name)) return null;
+    }
+    return null;
+}
 
 export function createMovement(ctx) {
     const {
@@ -125,10 +141,44 @@ export function createMovement(ctx) {
                 if (!(await shuffleAside(active, a, signal))) break;
                 active.output = '';
             }
+            const left = () => (deadline ?? Date.now() + 90000) - Date.now();
+            const attemptTo = async (x, y, z, tol) => {
+                active.output = '';
+                const w = stallWatch(active),
+                    pr = progressWatch(active, { x, y, z }, { idleMs: 8000, noGainMs: 30000 });
+                let ok;
+                try {
+                    ok = await requireFunction(skills, 'goToPosition')(active, x, y, z, tol);
+                } finally {
+                    w.stop();
+                    pr.stop();
+                }
+                return ok && !w.stalled && !pr.stalled;
+            };
+            // A far target with no route found from here: head toward it in legs, the way a player walks
+            // in its general direction, each leg to open ground about 16 blocks along the straight line.
+            const legs = [];
+            const flat = () => {
+                const q = active.entity.position;
+                return Math.hypot(a.x - q.x, a.z - q.z);
+            };
+            while (!reached && !signal?.aborted && flat() > 20 && left() > 30000 && legs.length < 8) {
+                const q = active.entity.position,
+                    d0 = flat(),
+                    step = Math.min(16, d0 - 6);
+                const wx = Math.round(q.x + ((a.x - q.x) / d0) * step),
+                    wz = Math.round(q.z + ((a.z - q.z) / d0) * step);
+                const wy = openGroundY(active, wx, wz, Math.floor(q.y));
+                if (wy == null) break;
+                await attemptTo(wx, wy, wz, 3);
+                const gained = d0 - flat();
+                legs.push({ x: wx, y: wy, z: wz, gained: Math.round(gained) });
+                if (gained < 4) break;
+            }
+            if (legs.length && !signal?.aborted && left() > 20000) reached = await attemptTo(a.x, a.y, a.z, tolerance);
             // Down a shaft or in a cave the pathfinder often finds no way up to a target on the
             // surface. Climb out first, the way return_to_surface does, then try once more.
             let surfaced = null;
-            const left = () => (deadline ?? Date.now() + 90000) - Date.now();
             if (!reached && !signal?.aborted && a.y > Math.floor(active.entity.position.y) + 3 && left() > 35000) {
                 try {
                     const up = await toSurface(active, signal, Math.min(60000, left() - 25000));
@@ -164,6 +214,7 @@ export function createMovement(ctx) {
                 distanceToTarget: p ? round(Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z)) : null,
                 eyeY: p ? round(p.y + (active.entity.eyeHeight ?? 1.62)) : null,
                 ...(surfaced ? { climbedOutFirst: surfaced } : {}),
+                ...(legs.length ? { wentInLegs: legs.map(l => `${l.x},${l.y},${l.z} (+${l.gained})`) } : {}),
             };
             if (!reached) {
                 const out = String(active.output || '');

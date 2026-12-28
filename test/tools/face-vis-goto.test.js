@@ -144,3 +144,24 @@ test('go_to aimed at a far spot inside the ground walks to the surface above it'
     assert.deepEqual(went, { x: 30, y: 68, z: 0 });
     assert.match(parse(r).result.note, /inside the ground there.*surface at y=68/);
 });
+
+test('go_to with no route to a far target walks toward it in legs, then reaches it', async () => {
+    const b = bot((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    const tries = [];
+    const skills = {
+        // The route search only succeeds for targets within 20 blocks of where the body is.
+        goToPosition: async (_b, x, y, z) => {
+            const p = b.entity.position;
+            tries.push([x, y, z]);
+            if (Math.hypot(x - p.x, z - p.z) > 20) return false;
+            b.entity.position = new Vec3(x + 0.5, y, z + 0.5);
+            return true;
+        },
+    };
+    const r = await tool(b, skills, 'go_to').execute('id', { x: 50, y: 64, z: 0 }, new AbortController().signal);
+    assert.equal(r.isError, undefined, JSON.stringify(r.content));
+    const out = parse(r).result;
+    assert.equal(out.reached, true);
+    assert.deepEqual(out.wentInLegs, ['16,64,0 (+16)', '32,64,0 (+16)']);
+    assert.deepEqual(tries.at(-1), [50, 64, 0]);
+});
