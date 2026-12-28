@@ -1464,3 +1464,17 @@ test('a queued action gets its full deadline from when it starts, not from when 
     const slow = runner.run('slow', () => delay(500), { timeoutMs: 50 });
     await assert.rejects(slow, /slow was still running and was stopped/);
 });
+
+test('eat refuses a non-food item at once and lists what you can eat', async () => {
+    let consumed = 0;
+    const { b, run } = setup({ skills: { consume: async () => consumed++ } });
+    b.registry = { foodsByName: { bread: {}, apple: {} } };
+    b.inventory.items = () => [
+        { name: 'oak_planks', count: 20 },
+        { name: 'bread', count: 2 },
+    ];
+    const r = await run('eat', { item: 'oak_planks' });
+    assert.equal(r.isError, true);
+    assert.match(r.details.error, /oak_planks is not food\. You can eat: bread\./);
+    assert.equal(consumed, 0);
+});

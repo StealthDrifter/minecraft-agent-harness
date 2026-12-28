@@ -79,7 +79,12 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
             const main = pts.filter(p => Math.abs(p[0] - mx) <= 16 && Math.abs(p[2] - mz) <= 16);
             const span = i => [Math.min(...main.map(p => p[i])), Math.max(...main.map(p => p[i]))];
             const [x, y, z] = [span(0), span(1), span(2)];
-            return { blocks: pts.length, from: { x: x[0], y: y[0], z: z[0] }, to: { x: x[1], y: y[1], z: z[1] } };
+            return {
+                blocks: pts.length,
+                from: { x: x[0], y: y[0], z: z[0] },
+                to: { x: x[1], y: y[1], z: z[1] },
+                size: { x: x[1] - x[0] + 1, y: y[1] - y[0] + 1, z: z[1] - z[0] + 1 },
+            };
         },
     };
 }

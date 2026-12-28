@@ -1,4 +1,4 @@
-import { abortError, failWith } from './failures.js';
+import { abortError, failWith, withFailureCode } from './failures.js';
 import { tossPitchFor } from './guards.js';
 import { inventory } from './observation.js';
 import { requireFunction, untilAbort } from './runtime.js';
@@ -44,7 +44,27 @@ export function createItems(ctx) {
         'eat',
         'Eat or drink one named inventory item.',
         { item: name },
-        (a, { bot: active, signal }) => untilAbort(requireFunction(skills, 'consume')(active, a.item), signal),
+        (a, { bot: active, signal }) => {
+            const foods = active.registry?.foodsByName;
+            const drinkable = /potion|milk_bucket|honey_bottle|_stew|_soup/.test(a.item);
+            if (foods && !foods[a.item] && !drinkable)
+                throw withFailureCode(
+                    new Error(
+                        `${a.item} is not food. You can eat: ${
+                            [
+                                ...new Set(
+                                    active.inventory
+                                        .items()
+                                        .filter(i => foods[i.name])
+                                        .map(i => i.name),
+                                ),
+                            ].join(', ') || 'nothing you carry'
+                        }.`,
+                    ),
+                    'validation',
+                );
+            return untilAbort(requireFunction(skills, 'consume')(active, a.item), signal);
+        },
         body,
     );
     add(

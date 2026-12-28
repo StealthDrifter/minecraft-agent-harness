@@ -209,7 +209,8 @@ export function createBuilding(ctx) {
             const checked = [];
             let chosen = null,
                 moves = null,
-                mode = null;
+                mode = null,
+                scafShort = null;
             const pick = (list, m, label) => {
                 for (const c of list) {
                     if (signal?.aborted) throw abortError('Tool cancelled');
@@ -230,6 +231,15 @@ export function createBuilding(ctx) {
                 mode = chosen.stand.y > Math.floor(start.y) ? 'climb' : 'walk';
             } else if (scafId != null) {
                 const towers = [];
+                // A tower needs one scaffold block per level; offer only towers the inventory can finish.
+                const scafHave =
+                    active.game?.gameMode === 'creative'
+                        ? Infinity
+                        : active.inventory
+                              .items()
+                              .filter(i => i.name === SCAFFOLD)
+                              .reduce((n, i) => n + i.count, 0);
+                let tooTall = 0;
                 for (const c of candidates.filter(c => !c.standable)) {
                     let g = c.stand.y - 1,
                         clear = true;
@@ -238,7 +248,8 @@ export function createBuilding(ctx) {
                     if (!solidSupport(ground)) continue;
                     for (let yy = g + 1; yy <= c.stand.y + 1; yy++)
                         if (!passable(at(active, c.stand.x, yy, c.stand.z))) clear = false;
-                    if (clear)
+                    if (clear && c.stand.y - g - 1 > scafHave) tooTall++;
+                    else if (clear)
                         towers.push({
                             ...c,
                             base: { x: c.stand.x, y: g + 1, z: c.stand.z },
@@ -256,6 +267,8 @@ export function createBuilding(ctx) {
                     moves = plain;
                     mode = 'scaffold';
                 }
+                if (!base && tooTall)
+                    scafShort = `${tooTall} spot(s) need a taller ${SCAFFOLD} tower than the ${scafHave} ${SCAFFOLD} you carry`;
             }
             if (!chosen && !bridgeTried) {
                 const done = await bridge();
@@ -266,9 +279,10 @@ export function createBuilding(ctx) {
                 const why = checked.length
                     ? `none of the ${checked.length} nearest could be reached by walking or by a dirt scaffold tower`
                     : 'all of them are in mid-air with no ground within 8 blocks below to stand on or tower up from';
-                const br = bridgeTried?.unreachable
-                    ? `; bridging from the block beside it also failed (no walkable route onto it)`
-                    : '';
+                const br =
+                    (bridgeTried?.unreachable
+                        ? `; bridging from the block beside it also failed (no walkable route onto it)`
+                        : '') + (scafShort ? `; ${scafShort}` : '');
                 throw fail(
                     'no_path',
                     `Found ${candidates.length} spot(s) with a clear view of a support face, but ${why}${br}. Built blocks are never broken.`,
