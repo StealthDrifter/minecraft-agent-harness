@@ -111,7 +111,9 @@ finding it.
 model with `parallel` at least the number of agents. With Unified KV Cache off, LM Studio gives every slot the full
 `context_length` (the server log shows `n_ctx_slot` equal to it and a total of that times `parallel`), so set it to
 about `contextWindow` and expect KV memory to grow with the number of agents. With it on, the slots share one
-context. Staggering helps because requests then rarely mix prompt processing with generation.
+context. Staggering helps because requests then rarely mix prompt processing with generation. A 4B model follows
+orders but builds poorly; see [configuration](configuration.md#openai-responses-compatible-endpoints) for a measured
+Qwen3.6-35B-A3B setup that ran three agents beside the server on a 12 GB card.
 
 ## Village run on OpenRouter
 

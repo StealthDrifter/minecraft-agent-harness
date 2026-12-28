@@ -97,6 +97,12 @@ quick-swarm example uses 60,000 context tokens and a 2,048-token output limit; a
 in LM Studio. The first team prompt is already about 10,000 tokens, so an 8,192-token context cannot fit it even with
 a fresh session.
 
+Measured on one 12 GB card with 32 GB of system RAM, running three agents and the Minecraft server: Qwen3.6-35B-A3B
+(UD-Q3_K_M) worked with `contextWindow` 16,000, 3 parallel predictions, unified KV off, 49,152 context, 60% of expert layers on the CPU, 4
+context checkpoints, mmap off and llama.cpp's `--cache-ram 0`. Turns took about 6 seconds and about 2.8 GB of system
+RAM stayed free. With 45% of experts on the CPU the card was over-committed and prompts were read at 50–85 tokens per
+second instead of about 640. LM Studio's default of 32 context checkpoints per slot drained system RAM within minutes.
+
 ### Custom providers
 
 Anything pi can describe in a `models.json` (Ollama, LM Studio, other local servers) works through `--models-file`. See
