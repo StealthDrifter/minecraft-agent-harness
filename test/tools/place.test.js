@@ -231,6 +231,20 @@ test('place_box keeps a scaffold tower up between cells and takes it down at the
     assert.ok(![...w.cells.values()].includes('dirt'), 'tower removed');
     assert.equal(w.log.filter(l => l.startsWith('GOTO')).length, 1, w.log.join('\n'));
 });
+test('leaves hidden behind other leaves are cleared through the canopy, as a player would', async () => {
+    // Target 0,-58,2 (leaves) sits behind a wall of leaves at z=1 seen from the agent at z=-1.
+    const canopy = [[0, -58, 2, 'oak_leaves']];
+    for (let x = -1; x <= 1; x++) for (let y = -59; y <= -57; y++) canopy.push([x, y, 1, 'oak_leaves']);
+    const w = makeWorld([...floor, [0, -59, 2], [0, -59, 3], ...canopy], {
+        at: [0.5, -60, -0.5],
+    });
+    const r = await w.run('place', { x: 0, y: -58, z: 2, block: 'oak_planks' });
+    assert.ok(!w.log.some(l => l.startsWith('GOTO') && w.dug.length === 0), 'cleared from where it stood');
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(w.cells.get('0,-58,2'), 'oak_planks');
+    assert.ok(w.dug.length >= 2, JSON.stringify(w.dug));
+    assert.ok(w.dug.includes('0,-58,2') && w.dug.some(d => d.endsWith(',1')), JSON.stringify(w.dug));
+});
 test('a door under a filled cell fails at once and names the block above', async () => {
     const w = makeWorld([...floor, [2, -59, 0, 'oak_planks']], { at: [0.5, -60, -2.5] });
     const r = await w.run('place', { x: 2, y: -60, z: 0, block: 'oak_door' });

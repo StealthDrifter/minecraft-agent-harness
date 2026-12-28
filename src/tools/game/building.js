@@ -1,6 +1,6 @@
 import { abortError, failWith, failureCode, failureFacts, withFailureCode } from './failures.js';
 import { NATURAL_TERRAIN, guardBuiltBlocks } from './guards.js';
-import { PLACE_LINE_MS, PLACE_MS, untilAbort } from './runtime.js';
+import { PLACE_LINE_MS, PLACE_MS, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, integer, name, object } from './schema.js';
 
 const CELL_MS = 30000;
@@ -18,6 +18,7 @@ export function createBuilding(ctx) {
         missingSupport,
         passable,
         pathfinderModule,
+        perception,
         placeFailures,
         placeOne,
         placementPlan,
@@ -31,6 +32,34 @@ export function createBuilding(ctx) {
         tower,
         walkTo,
     } = ctx;
+    // Leaves in the way are broken the way a player clears a canopy: from where you stand, break
+    // whichever natural leaves block the view of the target, nearest first, then the target itself.
+    // Gives up on anything that is not leaves or vines, built by someone, or out of reach.
+    async function digThrough(active, target, signal) {
+        const sight = perception?.blockSight;
+        if (typeof sight !== 'function') return false;
+        const reach = requireFunction(perception, 'placementReach')(active);
+        const eye = () => active.entity.position.offset(0, active.entity.eyeHeight ?? 1.62, 0);
+        const near = p => eye().distanceTo(p.offset(0.5, 0.5, 0.5)) <= reach;
+        for (let i = 0; i < 6; i++) {
+            if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+            const b = at(active, target.position.x, target.position.y, target.position.z);
+            if (!b || b.name !== target.name) return true;
+            if (!near(b.position)) return false;
+            const view = sight(active, b, reach + 1);
+            if (view.visible) {
+                await untilAbort(active.dig(b, true), signal);
+                continue;
+            }
+            const o = view.obstruction;
+            const ob = o && at(active, o.x, o.y, o.z);
+            if (!ob || !/_leaves$|^vine$/.test(ob.name) || ctx.built?.has?.(ob.position) || !near(ob.position))
+                return false;
+            await untilAbort(active.dig(ob, true), signal);
+        }
+        const b = at(active, target.position.x, target.position.y, target.position.z);
+        return !b || b.name !== target.name;
+    }
     async function placeBlock(active, a, signal, opts = {}) {
         if (['air', 'cave_air', 'void_air'].includes(a.block))
             throw failWith('validation', 'Removing a block requires explicit break_block.', {
@@ -80,8 +109,18 @@ export function createBuilding(ctx) {
                 );
             }
             try {
-                const b = await reachBlock(active, target, signal);
-                await untilAbort(active.dig(b, true), signal);
+                if (!/_leaves$/.test(target.name) || !(await digThrough(active, target, signal))) {
+                    let reachError = null;
+                    try {
+                        const b = await reachBlock(active, target, signal);
+                        await untilAbort(active.dig(b, true), signal);
+                    } catch (error) {
+                        reachError = error;
+                    }
+                    // The walk toward leaves often ends right under them, still without a view.
+                    if (reachError && !(/_leaves$/.test(target.name) && (await digThrough(active, target, signal))))
+                        throw reachError;
+                }
             } catch (error) {
                 if (signal?.aborted || error?.name === 'AbortError') throw error;
                 throw fail(
