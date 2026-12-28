@@ -133,6 +133,14 @@ test('off-by-one fixed: never stands where the placer would step away (feet/head
     assert.equal(r.details.result.movement.mode, 'walk');
     assert.deepEqual(w.placed, ['6,-60,6']);
 });
+test('placing into the cell you stand in steps to a free neighbour first', async () => {
+    const w = makeWorld(floor, { at: [2.5, -60, 2.5] });
+    const r = await w.run('place', { x: 2, y: -60, z: 2, block: 'oak_planks' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 500));
+    assert.deepEqual(w.placed, ['2,-60,2']);
+    const p = w.b.entity.position;
+    assert.ok(Math.floor(p.x) !== 2 || Math.floor(p.z) !== 2, 'moved off the cell');
+});
 test('standing at the target corner moves away first instead of letting the placer walk silently', async () => {
     const w = makeWorld(floor, { at: [5.5, -60, 5.5] });
     const r = await w.run('place', { x: 5, y: -60, z: 6, block: 'oak_planks' });

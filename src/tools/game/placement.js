@@ -175,8 +175,35 @@ export function createPlacement(ctx) {
     async function placeOne(active, a) {
         if (['air', 'cave_air', 'void_air'].includes(a.block))
             throw withFailureCode(new Error('Removing a block requires explicit break_block.'), 'validation');
+        let bodies = bodiesIn(active, a);
+        // Standing in the cell yourself: step to a free neighbouring spot first, as a player would.
+        if (bodies.length === 1 && bodies[0] === 'you') {
+            for (const [dx, dz] of [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+                [1, 1],
+                [-1, -1],
+                [1, -1],
+                [-1, 1],
+            ]) {
+                const fy = Math.floor(active.entity.position.y);
+                const x = Math.floor(active.entity.position.x) + dx,
+                    z = Math.floor(active.entity.position.z) + dz;
+                if (x === a.x && z === a.z) continue;
+                if (!passable(at(active, x, fy, z)) || !passable(at(active, x, fy + 1, z))) continue;
+                if (!solidSupport(at(active, x, fy - 1, z))) continue;
+                try {
+                    await requireFunction(skills, 'goToPosition')(active, x, fy, z, 0);
+                } catch {
+                    continue;
+                }
+                bodies = bodiesIn(active, a);
+                if (!bodies.length) break;
+            }
+        }
         const plan = placementPlan(active, a);
-        const bodies = bodiesIn(active, a);
         if (bodies.length) {
             const me = bodies.includes('you');
             throw failWith(
