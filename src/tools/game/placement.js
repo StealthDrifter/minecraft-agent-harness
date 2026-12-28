@@ -1,5 +1,5 @@
 import { abortError, failWith, withFailureCode } from './failures.js';
-import { guardBuiltBlocks } from './guards.js';
+import { SAFE_DROP, guardBuiltBlocks } from './guards.js';
 import { bodiesIn } from './occupancy.js';
 import { requireFunction } from './runtime.js';
 
@@ -400,6 +400,18 @@ export function createPlacement(ctx) {
     // built) gives the cell back with a reason instead of eating the whole action deadline.
     const WALK_MS = 25000;
     async function walkTo(active, chosen, moves, signal, ms = WALK_MS) {
+        try {
+            return await walkOnce(active, chosen, moves, signal, ms);
+        } catch (error) {
+            // On top of something you built with no way down: jump off an edge you can survive, then retry.
+            if (signal?.aborted || chosen.stand.y >= Math.floor(active.entity.position.y) - SAFE_DROP) throw error;
+            const down = await ctx.stepDown?.(active, signal);
+            if (!down) throw error;
+            (active.pi_jumpedDown ??= []).push(down);
+            return walkOnce(active, chosen, moves, signal, ms);
+        }
+    }
+    async function walkOnce(active, chosen, moves, signal, ms) {
         const { goals } = await pathfinderModule();
         const onAbort = () => {
             try {

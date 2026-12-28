@@ -74,6 +74,7 @@ export const fmtDrop = d => (Number.isFinite(d) ? String(d) : 'more than 8');
 export function edgeGuardTick(bot) {
     const e = bot.entity;
     if (!e?.onGround || !e.velocity || allowedGameMode(bot) === 'creative') return false;
+    if (bot.pi_edgeAllowUntil > Date.now()) return false;
     const v = e.velocity,
         sp = Math.hypot(v.x, v.z);
     if (!(sp > 0.03)) return false;

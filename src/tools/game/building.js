@@ -1,5 +1,5 @@
 import { abortError, failWith, failureCode, failureFacts, withFailureCode } from './failures.js';
-import { NATURAL_TERRAIN, guardBuiltBlocks } from './guards.js';
+import { NATURAL_TERRAIN, SAFE_DROP, guardBuiltBlocks } from './guards.js';
 import { PLACE_LINE_MS, PLACE_MS, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, integer, name, object } from './schema.js';
 
@@ -338,6 +338,15 @@ export function createBuilding(ctx) {
             if (!chosen && !bridgeTried) {
                 const done = await bridge();
                 if (done) return done;
+            }
+            // Up on something you built with no walkable way down to a cell well below: jump off an edge
+            // you can survive, then plan again from the ground.
+            if (!chosen && !opts.steppedDown && cell.y < Math.floor(start.y) - SAFE_DROP) {
+                const down = await ctx.stepDown?.(active, signal);
+                if (down) {
+                    const again = await placeBlock(active, a, signal, { ...opts, steppedDown: down });
+                    return { ...again, movement: { ...again.movement, jumpedDown: down } };
+                }
             }
             if (!chosen) {
                 const c = candidates[0];

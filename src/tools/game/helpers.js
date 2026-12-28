@@ -1,5 +1,5 @@
 import { abortError, failWith } from './failures.js';
-import { SAFE_DROP } from './guards.js';
+import { SAFE_DROP, openDropBelow } from './guards.js';
 import { requireFunction, untilAbort } from './runtime.js';
 
 export function createHelpers(ctx) {
@@ -282,7 +282,64 @@ export function createHelpers(ctx) {
             await new Promise(r => setTimeout(r, 350));
         }
     }
+    // Stranded up high with no route down (on top of your own wall or tower: walks never break built
+    // blocks and never drop more than SAFE_DROP): step off the nearest edge whose fall your health can
+    // take, keeping at least 8 health, the way a player jumps down from a roof. Returns the drop taken.
+    async function stepDown(active, signal) {
+        const e = active.entity;
+        if (typeof active.blockAt !== 'function' || !e?.position || !e.onGround) return null;
+        const fy = Math.floor(e.position.y + 0.01),
+            px = Math.floor(e.position.x),
+            pz = Math.floor(e.position.z);
+        const maxDrop = Math.min(10, SAFE_DROP + Math.floor((active.health ?? 20) - 8));
+        if (maxDrop <= SAFE_DROP) return null;
+        const open = (x, y, z) => {
+            const b = active.blockAt(new e.position.constructor(x, y, z));
+            return b && b.boundingBox !== 'block';
+        };
+        let best = null;
+        for (let r = 1; r <= 2; r++)
+            for (let dx = -r; dx <= r; dx++)
+                for (let dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+                    const x = px + dx,
+                        z = pz + dz;
+                    if (!open(x, fy, z) || !open(x, fy + 1, z)) continue;
+                    // r=2 needs the cell between to be open too, so the step there is a walk, not a jump.
+                    if (r === 2 && !open(px + Math.sign(dx), fy, pz + Math.sign(dz))) continue;
+                    if (r === 2 && !open(px + Math.sign(dx), fy + 1, pz + Math.sign(dz))) continue;
+                    const drop = openDropBelow(active, x, fy, z, maxDrop + 1);
+                    if (!(drop > SAFE_DROP && drop <= maxDrop)) continue;
+                    if (!best || drop < best.drop || (drop === best.drop && r < best.r)) best = { x, z, r, drop };
+                }
+        if (!best) return null;
+        const target = new e.position.constructor(best.x + 0.5, fy, best.z + 0.5);
+        active.pi_edgeAllowUntil = Date.now() + 4000;
+        // A failed route can leave the pathfinder holding a goal, clearing the controls every tick.
+        try {
+            active.pathfinder?.setGoal?.(null);
+            active.pathfinder?.stop?.();
+        } catch {}
+        await new Promise(r => setTimeout(r, 100));
+        try {
+            await active.lookAt?.(target.offset(0, 1.6, 0), true);
+            active.setControlState?.('forward', true);
+            const t0 = Date.now();
+            while (Date.now() - t0 < 3000 && !signal?.aborted && active.entity.position.y > fy - 1)
+                await new Promise(r => setTimeout(r, 50));
+            active.clearControlStates?.();
+            const t1 = Date.now();
+            while (Date.now() - t1 < 3000 && !signal?.aborted && !active.entity.onGround)
+                await new Promise(r => setTimeout(r, 50));
+        } finally {
+            active.clearControlStates?.();
+            active.pi_edgeAllowUntil = 0;
+        }
+        const fell = fy - Math.floor(active.entity.position.y + 0.01);
+        return fell > 0 ? { from: { x: px, y: fy, z: pz }, drop: fell } : null;
+    }
     return {
+        stepDown,
         DIRS,
         at,
         cellKey,

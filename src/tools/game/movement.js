@@ -1,5 +1,5 @@
 import { abortError, failWith, withFailureCode } from './failures.js';
-import { DOORISH, NATURAL_TERRAIN, doorOpen, fmtDrop, guardBuiltBlocks } from './guards.js';
+import { DOORISH, NATURAL_TERRAIN, doorOpen, SAFE_DROP, fmtDrop, guardBuiltBlocks } from './guards.js';
 import { actionBoundaries, allowedGameMode, flyCooperatively, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, number } from './schema.js';
 import { Vec3 } from 'vec3';
@@ -28,6 +28,7 @@ export function createMovement(ctx) {
         call,
         goToHint,
         leaveCanopy,
+        stepDown,
         passable,
         pathfinderModule,
         progressWatch,
@@ -141,6 +142,16 @@ export function createMovement(ctx) {
                 if (!(await shuffleAside(active, a, signal))) break;
                 active.output = '';
             }
+            // No route down from up high (on top of a wall or tower you built): step off an edge you can
+            // survive and try again from the ground.
+            let jumpedDown = null;
+            if (!reached && !signal?.aborted && a.y < Math.floor(active.entity.position.y) - SAFE_DROP) {
+                jumpedDown = await stepDown(active, signal);
+                if (jumpedDown) {
+                    active.output = '';
+                    reached = await requireFunction(skills, 'goToPosition')(active, a.x, a.y, a.z, tolerance);
+                }
+            }
             const left = () => (deadline ?? Date.now() + 90000) - Date.now();
             const attemptTo = async (x, y, z, tol) => {
                 active.output = '';
@@ -224,6 +235,7 @@ export function createMovement(ctx) {
                 distanceToTarget: p ? round(Math.hypot(p.x - a.x, p.y - a.y, p.z - a.z)) : null,
                 eyeY: p ? round(p.y + (active.entity.eyeHeight ?? 1.62)) : null,
                 ...(surfaced ? { climbedOutFirst: surfaced } : {}),
+                ...(jumpedDown ? { jumpedDown } : {}),
                 ...(legs.length ? { wentInLegs: legs.map(l => `${l.x},${l.y},${l.z} (+${l.gained})`) } : {}),
             };
             if (!reached) {
