@@ -725,7 +725,7 @@ test('combat uses direct attack only, with LOS and ordinary reach', async () => 
     assert.deepEqual(hits, [1, 1]);
 });
 
-test('attack has no health back-off and stops when something else hits', async () => {
+test('attack hands back at low health without fleeing, and stops when something else hits', async () => {
     const b = bot();
     b.entities = { 1: { id: 1, position: vector(1), visible: true } };
     b.attack = () => {};
@@ -740,8 +740,11 @@ test('attack has no health back-off and stops when something else hits', async (
     });
     b.health = 3;
     const low = (await run('attack', { id: 1, swings: 2 })).details.result;
-    assert.equal(low.stoppedBecause, 'swings');
-    assert.equal(low.swings, 2);
+    assert.equal(low.stoppedBecause, 'low_health');
+    assert.equal(low.swings, 0);
+    const on = (await run('attack', { id: 1, swings: 2, stop_at_health: 0 })).details.result;
+    assert.equal(on.stoppedBecause, 'swings');
+    assert.equal(on.swings, 2);
     assert.ok(!controls.includes('back:true'));
     b.health = 20;
     const p = run('attack', { id: 1, seconds: 5 });
