@@ -34,7 +34,31 @@ test('areaOf gives a builder block count and the extent of their main cluster', 
         from: { x: 0, y: 64, z: 10 },
         to: { x: 4, y: 65, z: 12 },
         size: { x: 5, y: 2, z: 3 },
+        inThatArea: 6,
+        scatteredElsewhere: 1,
     });
     assert.equal(ada.areaOf('Bram').blocks, 1);
     assert.equal(ada.areaOf('Cleo'), null);
+});
+
+test('scattered pillar blocks do not read as one big building', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'built-scatter-')), 'placed.jsonl');
+    const ada = createBuiltRegistry(file, { agent: 'Ada' });
+    // Run 74: 12 dirt blocks dropped while gathering, a few here and there over a 20x28 area.
+    const spots = [
+        [12, 67, -22],
+        [12, 68, -22],
+        [18, 70, -10],
+        [25, 69, -3],
+        [25, 70, -3],
+        [31, 72, 5],
+        [20, 68, 2],
+        [14, 71, -15],
+    ];
+    for (const [x, y, z] of spots) ada.add({ x, y, z }, 'dirt');
+    const area = ada.areaOf('Ada');
+    assert.equal(area.blocks, 8);
+    assert.equal(area.inThatArea, 2);
+    assert.equal(area.scatteredElsewhere, 6);
+    assert.ok(area.size.x <= 2 && area.size.z <= 2, JSON.stringify(area));
 });

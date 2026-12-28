@@ -66,24 +66,39 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
             refresh();
             return placed.get(key(position)) ?? null;
         },
-        // Where one builder's blocks are: how many, and the x/z extent of the main cluster (blocks within
-        // 16 of their median), so a stray pillar or table far off does not stretch the area.
+        // Where one builder's blocks are: the extent of their largest connected group (blocks within 2 of
+        // each other), with the count of blocks elsewhere. Scaffold and pillar blocks dropped while walking
+        // or gathering would otherwise stretch the extent into what reads as a huge building.
         areaOf(who) {
             refresh();
             const pts = [];
             for (const [at, by] of placed) if (by === who) pts.push(at.split(',').map(Number));
             if (!pts.length) return null;
-            const med = i => [...pts].map(p => p[i]).sort((a, b) => a - b)[Math.floor(pts.length / 2)];
-            const mx = med(0),
-                mz = med(2);
-            const main = pts.filter(p => Math.abs(p[0] - mx) <= 16 && Math.abs(p[2] - mz) <= 16);
-            const span = i => [Math.min(...main.map(p => p[i])), Math.max(...main.map(p => p[i]))];
+            const seen = new Array(pts.length).fill(false);
+            let main = [];
+            for (let i = 0; i < pts.length; i++) {
+                if (seen[i]) continue;
+                const group = [i];
+                seen[i] = true;
+                for (let g = 0; g < group.length; g++) {
+                    const a = pts[group[g]];
+                    for (let j = 0; j < pts.length; j++)
+                        if (!seen[j] && Math.max(...[0, 1, 2].map(k => Math.abs(pts[j][k] - a[k]))) <= 2) {
+                            seen[j] = true;
+                            group.push(j);
+                        }
+                }
+                if (group.length > main.length) main = group;
+            }
+            const m = main.map(i => pts[i]);
+            const span = i => [Math.min(...m.map(p => p[i])), Math.max(...m.map(p => p[i]))];
             const [x, y, z] = [span(0), span(1), span(2)];
             return {
                 blocks: pts.length,
                 from: { x: x[0], y: y[0], z: z[0] },
                 to: { x: x[1], y: y[1], z: z[1] },
                 size: { x: x[1] - x[0] + 1, y: y[1] - y[0] + 1, z: z[1] - z[0] + 1 },
+                ...(m.length < pts.length ? { inThatArea: m.length, scatteredElsewhere: pts.length - m.length } : {}),
             };
         },
     };
