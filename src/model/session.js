@@ -73,8 +73,19 @@ async function resolveCatalogModel(modelRuntime, m, options) {
     return model;
 }
 
-// LM Studio only honours a hard thinking cap (`thinking_budget_tokens`) on its chat completions route, so
-// `thinkingBudgetTokens` switches the endpoint from the Responses API to chat completions.
+// The chat completions route: used with `api: "chat"` (most hosted gateways, e.g. OpenRouter) or with
+// `thinkingBudgetTokens`, since LM Studio only honours a hard thinking cap (`thinking_budget_tokens`) here.
+// `requestBody` is merged into every request (provider routing, reasoning settings and the like).
+// "{agent}" in requestBody strings becomes the agent's id, e.g. a per-agent prompt_cache_key.
+const withAgent = (value, agent) =>
+    typeof value === 'string'
+        ? value.replaceAll('{agent}', agent ?? '')
+        : Array.isArray(value)
+          ? value.map(v => withAgent(v, agent))
+          : value && typeof value === 'object'
+            ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withAgent(v, agent)]))
+            : value;
+
 async function registerBudgetedModel(modelRuntime, m, options, modules) {
     const completions = modules?.completions ?? (await import('@earendil-works/pi-ai/api/openai-completions'));
     const provider = m.provider || 'custom';
@@ -110,7 +121,10 @@ async function registerBudgetedModel(modelRuntime, m, options, modules) {
                 maxTokens: Math.min(streamOptions?.maxTokens ?? model.maxTokens, model.maxTokens),
                 onPayload: async (params, target) => ({
                     ...((await previous?.(params, target)) ?? params),
-                    thinking_budget_tokens: off ? 0 : m.thinkingBudgetTokens,
+                    ...(Number.isInteger(m.thinkingBudgetTokens)
+                        ? { thinking_budget_tokens: off ? 0 : m.thinkingBudgetTokens }
+                        : {}),
+                    ...withAgent(m.requestBody ?? {}, options.agentId),
                 }),
                 ...(m.headers ? { headers: { ...streamOptions?.headers, ...m.headers } } : {}),
                 ...(m.requestTimeoutMs
@@ -130,7 +144,8 @@ async function registerBudgetedModel(modelRuntime, m, options, modules) {
 }
 
 async function registerCompatibleModel(modelRuntime, m, options, modules) {
-    if (Number.isInteger(m.thinkingBudgetTokens)) return registerBudgetedModel(modelRuntime, m, options, modules);
+    if (Number.isInteger(m.thinkingBudgetTokens) || m.api === 'chat')
+        return registerBudgetedModel(modelRuntime, m, options, modules);
     const responses = modules?.responses ?? (await import('@earendil-works/pi-ai/api/openai-responses'));
     const provider = m.provider || 'custom';
     modelRuntime.registerProvider(provider, {

@@ -1452,3 +1452,83 @@ test('thinkingBudgetTokens routes through chat completions and sends a hard cap 
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test('api chat routes through chat completions and merges requestBody into every request, with no thinking cap', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pi-session-chat-'));
+    try {
+        const calls = {};
+        const model = { id: 'test-model', maxTokens: 4096 };
+        const sdk = {
+            SettingsManager: { inMemory: settings => settings },
+            ModelRuntime: {
+                create: async () => ({
+                    registerProvider: (name, config) => {
+                        calls.provider = { name, config };
+                    },
+                    setRuntimeApiKey: async () => {},
+                    getModel: () => model,
+                }),
+            },
+            DefaultResourceLoader: class {
+                async reload() {}
+            },
+            SessionManager: { continueRecent: () => store() },
+            createAgentSession: async () => ({ session: {} }),
+        };
+        await createPiSession(
+            {
+                agentId: 'one',
+                cwd: '/synthetic',
+                sessionDir: root,
+                systemPrompt: 'rules',
+                tools: [tool('noop', async () => ({ content: [] }))],
+                apiKey: 'SYNTHETIC',
+                model: {
+                    provider: 'local',
+                    id: 'test-model',
+                    baseUrl: 'http://127.0.0.1:1234/v1',
+                    api: 'chat',
+                    requestBody: {
+                        provider: { only: ['p1'], allow_fallbacks: false },
+                        reasoning: { effort: 'low' },
+                        prompt_cache_key: 'mc-{agent}',
+                    },
+                },
+            },
+            {
+                sdk,
+                completions: {
+                    stream: (...args) => {
+                        calls.stream = args;
+                        return 'synthetic stream';
+                    },
+                },
+            },
+        );
+        assert.equal(calls.provider.config.api, 'openai-completions');
+        assert.equal(calls.provider.config.models[0].api, 'openai-completions');
+        const send = async reasoning => {
+            calls.provider.config.streamSimple(
+                model,
+                { messages: [] },
+                {
+                    reasoning,
+                    onPayload: p => ({ ...p, marker: true }),
+                },
+            );
+            return calls.stream[2].onPayload({ model: 'x' }, model);
+        };
+        assert.deepEqual(await send('medium'), {
+            model: 'x',
+            marker: true,
+            provider: { only: ['p1'], allow_fallbacks: false },
+            reasoning: { effort: 'low' },
+            prompt_cache_key: 'mc-one',
+        });
+        assert.equal('thinking_budget_tokens' in (await send('off')), false);
+        assert.equal(calls.stream[2].reasoningEffort, undefined);
+        assert.equal(calls.stream[2].maxTokens, 4096);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});

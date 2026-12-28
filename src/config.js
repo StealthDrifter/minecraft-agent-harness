@@ -116,6 +116,12 @@ export function resolveConfig(
         !(Number.isInteger(Number(raw.thinkingBudgetTokens)) && Number(raw.thinkingBudgetTokens) >= 0)
     )
         errors.push('thinkingBudgetTokens must be a non-negative integer');
+    if (raw.api !== undefined && !['responses', 'chat'].includes(raw.api)) errors.push('api must be responses or chat');
+    if (
+        raw.requestBody !== undefined &&
+        (typeof raw.requestBody !== 'object' || Array.isArray(raw.requestBody) || !raw.requestBody)
+    )
+        errors.push('requestBody must be an object');
     errors.push(...validateAnomalies(raw.anomalies));
     if (!['survival', 'creative'].includes(raw.gameMode))
         errors.push(`gameMode must be survival or creative, got ${raw.gameMode}`);
@@ -166,6 +172,8 @@ export function resolveConfig(
                 ? { thinkingBudgetTokens: Number(raw.thinkingBudgetTokens) }
                 : {}),
             ...(raw.requestTimeoutMs ? { requestTimeoutMs: Number(raw.requestTimeoutMs) } : {}),
+            ...(raw.baseUrl && raw.api ? { api: raw.api } : {}),
+            ...(raw.baseUrl && raw.requestBody ? { requestBody: raw.requestBody } : {}),
             ...(raw.baseUrl && raw.apiKeyHeader && env.MODEL_API_KEY
                 ? { headers: { [raw.apiKeyHeader]: env.MODEL_API_KEY } }
                 : {}),
