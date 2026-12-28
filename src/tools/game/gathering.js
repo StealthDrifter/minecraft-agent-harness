@@ -329,8 +329,9 @@ export function createGathering(ctx) {
     function hiddenNearby(active, types) {
         const ids = types.map(t => active.registry?.blocksByName?.[t]?.id).filter(id => id != null);
         if (!ids.length || typeof active.findBlocks !== 'function') return [];
-        // Never more than 4 below your feet: chasing the next-nearest hidden block downwards digs a
-        // shaft into the depths you cannot climb out of.
+        // At most 7 below the ground around you: enough to reach the stone under a normal layer of
+        // dirt, as a player digs down for their first cobblestone, without chasing ore into the depths.
+        // (go_to and return_to_surface climb back out of a hole that deep.)
         // Anchor the floor to the ground level around you, not your feet, so repeated calls from inside a
         // shaft do not keep going deeper.
         const me = active.entity.position;
@@ -350,7 +351,7 @@ export function createGathering(ctx) {
             .filter(Number.isFinite)
             .sort((p, q) => p - q);
         const ground = tops.length ? tops[Math.floor(tops.length / 2)] : Math.floor(me.y) - 1;
-        const floor = Math.min(Math.floor(me.y), ground + 1) - 4;
+        const floor = Math.min(Math.floor(me.y), ground + 1) - 7;
         return active
             .findBlocks({ matching: ids, maxDistance: 12, count: 48 })
             .filter(p => p.y >= floor)
