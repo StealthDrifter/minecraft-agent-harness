@@ -26,6 +26,48 @@ function standingOn(bot) {
     return b && b.name !== 'air' ? b.name : null;
 }
 
+// Raw terrain facts about where you stand: whether anything solid is over your head, and the height
+// of the ground surface around you (the median top solid block of 8 columns 6 blocks out, trees not
+// counted). Down a shaft or in a cave the two disagree with your own y.
+export function surroundings(bot) {
+    const p = bot.entity?.position;
+    if (!p || typeof bot.blockAt !== 'function') return null;
+    const solid = b => b && b.boundingBox === 'block' && !/(_leaves|_log|_wood)$/.test(b.name);
+    const fy = Math.floor(p.y + 0.01);
+    let openSky = true;
+    for (let y = fy + 2; y < fy + 64; y++) {
+        const b = bot.blockAt(p.offset(0, y - p.y, 0));
+        if (!b) break;
+        if (solid(b)) {
+            openSky = false;
+            break;
+        }
+    }
+    const tops = [];
+    for (const [dx, dz] of [
+        [6, 0],
+        [-6, 0],
+        [0, 6],
+        [0, -6],
+        [4, 4],
+        [4, -4],
+        [-4, 4],
+        [-4, -4],
+    ]) {
+        for (let y = fy + 40; y >= fy - 40; y--) {
+            const b = bot.blockAt(p.offset(dx, y - p.y, dz));
+            if (!b) continue;
+            if (solid(b) || /water|lava/.test(b.name)) {
+                tops.push(y);
+                break;
+            }
+        }
+    }
+    if (!tops.length) return { openSkyAbove: openSky };
+    tops.sort((a, b) => a - b);
+    return { openSkyAbove: openSky, groundSurfaceAroundY: tops[Math.floor(tops.length / 2)] };
+}
+
 export const item = i => i && { name: i.name, count: i.count, slot: i.slot };
 
 export function inventory(bot) {
@@ -94,6 +136,7 @@ export function createObservation({ bot, perception, world, captureFrame, mailbo
             timeOfDay: bot.time?.timeOfDay,
             ...(Number.isFinite(bot.time?.timeOfDay) ? { daylight: daylight(bot.time.timeOfDay) } : {}),
             ...(standingOn(bot) ? { standingOn: standingOn(bot) } : {}),
+            ...(surroundings(bot) ?? {}),
             raining: bot.isRaining,
             inventory: inventory(bot),
             blocks,

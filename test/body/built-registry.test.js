@@ -29,7 +29,7 @@ test('areaOf gives a builder block count and the extent of their main cluster', 
     ada.add({ x: 90, y: 64, z: 90 }, 'crafting_table'); // stray, far off
     bram.add({ x: 20, y: 64, z: 20 }, 'cobblestone');
     const area = bram.areaOf('Ada');
-    assert.deepEqual(area, { blocks: 7, x: [0, 4], y: [64, 65], z: [10, 12] });
+    assert.deepEqual(area, { blocks: 7, from: { x: 0, y: 64, z: 10 }, to: { x: 4, y: 65, z: 12 } });
     assert.equal(ada.areaOf('Bram').blocks, 1);
     assert.equal(ada.areaOf('Cleo'), null);
 });
