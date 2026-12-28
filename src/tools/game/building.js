@@ -15,6 +15,7 @@ export function createBuilding(ctx) {
         bridgeClick,
         cellKey,
         fmt,
+        leaveCanopy,
         missingSupport,
         passable,
         pathfinderModule,
@@ -169,6 +170,9 @@ export function createBuilding(ctx) {
                 }
             }
         }
+        // Standing in a tree canopy (e.g. spawned on one) with the target well below: climb down first,
+        // as go_to and gather do, so the walk starts from the ground.
+        if (!ready && a.y < active.entity.position.y - 2) await leaveCanopy(active, signal);
         const scaffolded = [];
         let bridgeTried = null;
         const bridge = async () => {
