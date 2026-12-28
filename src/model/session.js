@@ -76,6 +76,42 @@ async function resolveCatalogModel(modelRuntime, m, options) {
 // The chat completions route: used with `api: "chat"` (most hosted gateways, e.g. OpenRouter) or with
 // `thinkingBudgetTokens`, since LM Studio only honours a hard thinking cap (`thinking_budget_tokens`) here.
 // `requestBody` is merged into every request (provider routing, reasoning settings and the like).
+// Hosted caches (OpenAI via OpenRouter) store a request's prompt at its end, but each request here
+// ends with a fresh observation that the next one replaces, so the stored prompts never match a
+// later request past the tools and system prompt. Explicit breakpoints on the system prompt and on
+// the last three stored messages (one of them is where the previous request's history ended) let
+// the shared history be read back.
+export function markChatBreakpoints(payload) {
+    const messages = payload?.messages;
+    if (!Array.isArray(messages) || messages.length < 2) return {};
+    const mark = msg => {
+        const parts =
+            typeof msg.content === 'string'
+                ? [{ type: 'text', text: msg.content }]
+                : Array.isArray(msg.content)
+                  ? msg.content
+                  : null;
+        if (!parts?.length || parts.at(-1)?.type !== 'text') return msg;
+        return {
+            ...msg,
+            content: [...parts.slice(0, -1), { ...parts.at(-1), prompt_cache_breakpoint: { mode: 'explicit' } }],
+        };
+    };
+    const out = [...messages];
+    const sys = out.findIndex(m => m.role === 'system' || m.role === 'developer');
+    if (sys >= 0) out[sys] = mark(out[sys]);
+    // The final message is the fresh observation; mark up to three stored messages before it.
+    let marked = 0;
+    for (let i = out.length - 2; i > sys && marked < 3; i--) {
+        const next = mark(out[i]);
+        if (next !== out[i]) {
+            out[i] = next;
+            marked++;
+        }
+    }
+    return { messages: out, prompt_cache_options: { mode: 'explicit' } };
+}
+
 // "{agent}" in requestBody strings becomes the agent's id, e.g. a per-agent prompt_cache_key.
 const withAgent = (value, agent) =>
     typeof value === 'string'
@@ -119,13 +155,17 @@ async function registerBudgetedModel(modelRuntime, m, options, modules) {
                 ...streamOptions,
                 reasoningEffort: undefined,
                 maxTokens: Math.min(streamOptions?.maxTokens ?? model.maxTokens, model.maxTokens),
-                onPayload: async (params, target) => ({
-                    ...((await previous?.(params, target)) ?? params),
-                    ...(Number.isInteger(m.thinkingBudgetTokens)
-                        ? { thinking_budget_tokens: off ? 0 : m.thinkingBudgetTokens }
-                        : {}),
-                    ...withAgent(m.requestBody ?? {}, options.agentId),
-                }),
+                onPayload: async (params, target) => {
+                    const base = (await previous?.(params, target)) ?? params;
+                    return {
+                        ...base,
+                        ...(Number.isInteger(m.thinkingBudgetTokens)
+                            ? { thinking_budget_tokens: off ? 0 : m.thinkingBudgetTokens }
+                            : {}),
+                        ...withAgent(m.requestBody ?? {}, options.agentId),
+                        ...(m.api === 'chat' && m.cacheBreakpoints !== false ? markChatBreakpoints(base) : {}),
+                    };
+                },
                 ...(m.headers ? { headers: { ...streamOptions?.headers, ...m.headers } } : {}),
                 ...(m.requestTimeoutMs
                     ? {

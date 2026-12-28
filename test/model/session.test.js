@@ -1532,3 +1532,22 @@ test('api chat routes through chat completions and merges requestBody into every
         await rm(root, { recursive: true, force: true });
     }
 });
+
+test('markChatBreakpoints marks the system prompt and the last three stored messages, not the fresh observation', async () => {
+    const { markChatBreakpoints } = await import('../../src/model/session.js');
+    const out = markChatBreakpoints({
+        messages: [
+            { role: 'system', content: 'rules' },
+            { role: 'user', content: 'go' },
+            { role: 'assistant', tool_calls: [{ id: 'a' }] },
+            { role: 'tool', content: 'r1', tool_call_id: 'a' },
+            { role: 'assistant', content: 'ok' },
+            { role: 'tool', content: 'r2', tool_call_id: 'b' },
+            { role: 'user', content: [{ type: 'text', text: 'observation' }] },
+        ],
+    });
+    const marked = out.messages.map(m => Array.isArray(m.content) && Boolean(m.content.at(-1).prompt_cache_breakpoint));
+    assert.deepEqual(marked, [true, false, false, true, true, true, false]);
+    assert.deepEqual(out.prompt_cache_options, { mode: 'explicit' });
+    assert.deepEqual(markChatBreakpoints({ messages: [] }), {});
+});

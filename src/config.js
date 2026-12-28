@@ -174,6 +174,7 @@ export function resolveConfig(
             ...(raw.requestTimeoutMs ? { requestTimeoutMs: Number(raw.requestTimeoutMs) } : {}),
             ...(raw.baseUrl && raw.api ? { api: raw.api } : {}),
             ...(raw.baseUrl && raw.requestBody ? { requestBody: raw.requestBody } : {}),
+            ...(raw.baseUrl && raw.cacheBreakpoints === false ? { cacheBreakpoints: false } : {}),
             ...(raw.baseUrl && raw.apiKeyHeader && env.MODEL_API_KEY
                 ? { headers: { [raw.apiKeyHeader]: env.MODEL_API_KEY } }
                 : {}),
