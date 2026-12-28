@@ -406,7 +406,10 @@ export function createPlacement(ctx) {
             active.pathfinder.setMovements(moves);
             const watch = stallWatch(active);
             let timer,
-                late = false;
+                late = false,
+                lastPath = null;
+            const onPath = r => (lastPath = { status: r?.status, steps: r?.path?.length ?? 0 });
+            active.on?.('path_update', onPath);
             try {
                 await Promise.race([
                     active.pathfinder.goto(new goals.GoalBlock(chosen.stand.x, chosen.stand.y, chosen.stand.z)),
@@ -421,14 +424,20 @@ export function createPlacement(ctx) {
             } catch (error) {
                 if (late) {
                     const p = active.entity.position;
+                    const why = !lastPath
+                        ? '; the pathfinder never produced a path'
+                        : lastPath.status === 'success'
+                          ? `; a ${lastPath.steps}-step path was found but walking it made no progress`
+                          : `; the pathfinder's last result was ${lastPath.status} (${lastPath.steps} steps)`;
                     throw new Error(
-                        `did not reach the stand spot ${cellKey(chosen.stand)} within ${ms / 1000}s (stopped at ${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)})`,
+                        `did not reach the stand spot ${cellKey(chosen.stand)} within ${ms / 1000}s (stopped at ${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}${why})`,
                     );
                 }
                 if (!watch.stalled) throw error;
             } finally {
                 clearTimeout(timer);
                 watch.stop();
+                active.off?.('path_update', onPath);
             }
             if (watch.stalled)
                 throw new Error(

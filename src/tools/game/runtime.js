@@ -484,6 +484,16 @@ export function createActionRunner(
                     stopping.catch(() => {});
                 };
                 controller.signal.addEventListener('abort', stop, { once: true });
+                // Plugins such as the pathfinder dig and place from physics-tick listeners, outside the
+                // action's async context, so the packet guard refused them and a route needing a dug
+                // leaf or a placed step stalled. Ticks during this action run as this action.
+                const rawEmit = bot.emit;
+                const tickEmit = function (ev, ...args) {
+                    return ev === 'physicsTick' && owner.active && !controller.signal.aborted
+                        ? boundary.context.run(owner, () => rawEmit.call(this, ev, ...args))
+                        : rawEmit.call(this, ev, ...args);
+                };
+                if (typeof rawEmit === 'function') bot.emit = tickEmit;
                 const work = Promise.resolve().then(() => {
                     if (controller.signal.aborted) throw controller.signal.reason;
                     return boundary.context.run(owner, () =>
@@ -504,6 +514,7 @@ export function createActionRunner(
                 }
                 if (slotChanges && !controller.signal.aborted) await settleInventory(bot);
                 owner.active = false;
+                if (bot.emit === tickEmit) bot.emit = rawEmit;
                 if (controller.signal.aborted) stop();
                 stopping ??= stopBody(bot);
                 let grace;

@@ -398,6 +398,43 @@ test('plan callback is host-bound and cannot take paths or rewrite entries', asy
     assert.equal((await run('read_plan', { path: '/etc/passwd' })).isError, true);
 });
 
+test('physics-tick listeners (the pathfinder) may dig during an action, not after it', async () => {
+    const { EventEmitter } = await import('node:events');
+    const b = Object.assign(new EventEmitter(), installSkillCompatibility(bot()));
+    const packets = [];
+    b._client = { write: (name, data) => packets.push({ name, ...data }) };
+    let refused = 0,
+        digging = false;
+    // Registered and ticked from outside any action, like mineflayer's physics loop and the pathfinder.
+    b.on('physicsTick', () => {
+        if (!digging) return;
+        try {
+            b._client.write('block_dig', { status: 0, location: vector(1) });
+        } catch {
+            refused++;
+        }
+    });
+    const physics = setInterval(() => b.emit('physicsTick'), 2);
+    try {
+        const runner = createActionRunner(b, { settleTimeoutMs: 100 });
+        await runner.run('walk', async () => {
+            digging = true;
+            await delay(20);
+            digging = false;
+        });
+        assert.ok(packets.filter(p => p.name === 'block_dig').length >= 2, JSON.stringify(packets.length));
+        assert.equal(refused, 0, 'ticks during the action act for it');
+        const before = packets.length;
+        digging = true;
+        await delay(10);
+        digging = false;
+        assert.ok(refused >= 1, 'ticks after the action are refused');
+        assert.equal(packets.length, before);
+    } finally {
+        clearInterval(physics);
+    }
+});
+
 test('async controller cleanup completes before next body starts', async () => {
     const b = installSkillCompatibility(bot());
     let cleanupDone = false;
