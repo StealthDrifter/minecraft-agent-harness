@@ -309,7 +309,7 @@ export async function startAgent(settings, options = {}) {
                     runner?.enqueue(
                         {
                             kind: 'respawn',
-                            text: `You ${line.replace(/^- [^ ]+: /, '')} Everything you carried dropped where you died and disappears after about 5 minutes; your inventory is now empty unless the observation shows otherwise.`,
+                            text: `You ${line.replace(/^- [^ ]+: /, '')} Everything you carried dropped where you died and disappears after about 5 minutes; your inventory is now empty unless the observation shows otherwise. Blocks you placed in the world stay where they are.`,
                         },
                         { key: 'respawn', urgent: true },
                     );

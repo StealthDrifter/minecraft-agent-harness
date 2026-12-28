@@ -265,6 +265,21 @@ test('a door under a filled cell fails at once and names the block above', async
     assert.match(r.content[0].text, /two blocks tall.*2,-59,0.*oak_planks/);
     assert.deepEqual(w.placed, []);
 });
+test('a door with air under it fails at once and names the cell below', async () => {
+    // A wall block beside the target offers a face to click, but nothing solid is under the door.
+    const w = makeWorld([...floor, [3, -60, 0, 'oak_planks'], [3, -59, 0, 'oak_planks']], { at: [0.5, -60, -2.5] });
+    const r = await w.run('place', { x: 2, y: -59, z: 0, block: 'oak_door' });
+    assert.equal(failureCode(r), 'no_support');
+    assert.match(r.content[0].text, /stand on a solid block.*2,-60,0 below it holds air/);
+    assert.deepEqual(w.placed, []);
+});
+test('a floating torch is offered a column of a solid block under it, not a column of torches', async () => {
+    const w = makeWorld(floor, { at: [0.5, -60, -2.5] });
+    const r = await w.run('place', { x: 3, y: -56, z: 0, block: 'torch' });
+    assert.equal(failureCode(r), 'no_support');
+    assert.match(r.content[0].text, /place_line\(3,-60,0,/);
+    assert.doesNotMatch(r.content[0].text, /torch,axis=y/);
+});
 test('scaffold uses the planks you have plenty of rather than a few dirt', async () => {
     const pillar = [];
     for (let y = -60; y <= -55; y++) pillar.push([0, y, 3]);

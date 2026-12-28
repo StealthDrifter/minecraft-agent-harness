@@ -190,6 +190,17 @@ export function createPlacement(ctx) {
                     { target: { x: a.x, y: a.y, z: a.z }, above: { x: a.x, y: a.y + 1, z: a.z, block: up.name } },
                 );
         }
+        // A door stands only on the top of a solid block; with air below the server refuses it
+        // even when a wall beside it offers a face to click.
+        if (/_door$/.test(a.block)) {
+            const below = at(active, a.x, a.y - 1, a.z);
+            if (below && !solidSupport(below))
+                throw failWith(
+                    'no_support',
+                    `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below it holds ${below.name}. Put the door one cell lower if that cell is free, or place a block at ${a.x},${a.y - 1},${a.z} first.`,
+                    { target: { x: a.x, y: a.y, z: a.z }, below: { x: a.x, y: a.y - 1, z: a.z, block: below.name } },
+                );
+        }
         let bodies = bodiesIn(active, a);
         // Standing in the cell yourself: step to a free neighbouring spot first, as a player would.
         if (bodies.length === 1 && bodies[0] === 'you') {

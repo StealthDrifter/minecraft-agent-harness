@@ -229,14 +229,22 @@ export function createBuilding(ctx) {
                     }
                 }
                 const gap = groundY != null ? cell.y - groundY - 1 : null;
+                // Supports are filled with a full block: a door, torch or slab cannot hold up the target.
+                const filler =
+                    active.registry?.blocksByName?.[a.block]?.boundingBox === 'block' &&
+                    !/_(door|trapdoor|slab|stairs|fence|fence_gate|pane|wall|sign|carpet|button|pressure_plate)$|^(torch|ladder|lantern)$/.test(
+                        a.block,
+                    )
+                        ? a.block
+                        : scaffoldName(active);
                 // A target floating over ground is usually the top of a wall or pillar: offer the whole
                 // column from the ground up rather than one block, which only moves the gap up by one.
                 const column =
                     gap != null && gap >= 2 && gap <= 16
-                        ? `place_line(${cell.x},${groundY + 1},${cell.z},${a.block},axis=y,count=${gap})`
+                        ? `place_line(${cell.x},${groundY + 1},${cell.z},${filler},axis=y,count=${gap})`
                         : null;
                 const chain = ms?.placeFirst
-                    ? `${ms.blocksNeeded > 1 ? `${ms.blocksNeeded} support blocks in a row, starting with ` : ''}${fmt(a.block, ms.placeFirst)}`
+                    ? `${ms.blocksNeeded > 1 ? `${ms.blocksNeeded} support blocks in a row, starting with ` : ''}${fmt(filler, ms.placeFirst)}`
                     : null;
                 const options = [
                     column && `${column} fills the ${gap} empty cells between the ground (y=${groundY}) and it`,
@@ -245,7 +253,7 @@ export function createBuilding(ctx) {
                 throw fail(
                     'no_support',
                     `No solid block touches ${k}${options.length ? `: ${options.join('; ')}` : ''}.`,
-                    column ?? (ms?.placeFirst ? fmt(a.block, ms.placeFirst) : 'observe_world'),
+                    column ?? (ms?.placeFirst ? fmt(filler, ms.placeFirst) : 'observe_world'),
                     { missingSupport: ms, ...(groundY != null ? { groundY } : {}) },
                 );
             }
