@@ -80,13 +80,15 @@ function makeWorld(
             while (!cells.has(key({ x: Math.floor(q.x), y: y - 1, z: Math.floor(q.z) })) && y > -61) y--;
             b.entity.position = new Vec3(q.x, y, q.z);
         },
-        equip: async () => {},
+        equip: async it => {
+            b._held = it?.name;
+        },
         lookAt: async () => {},
         heldItem: { type: 1 },
         chat() {},
         placeBlock: async (ref, face) => {
             const t = ref.position.plus(face);
-            cells.set(key(t), b._jump ? 'dirt' : 'oak_planks');
+            cells.set(key(t), b._jump ? (b._held ?? 'dirt') : 'oak_planks');
             placed.push(key(t));
             if (b._jump) {
                 b._jump = false;
@@ -187,6 +189,23 @@ test('place_line skips a failed cell and keeps going', async () => {
     assert.equal(res?.placedCount, 2, JSON.stringify(r.details).slice(0, 400));
     assert.equal(res.failedCount, 1);
     assert.equal(res.failures[0].code, 'occupied_target');
+});
+test('scaffold in survival with no dirt towers with the planks you carry and removes them again', async () => {
+    const pillar = [];
+    for (let y = -60; y <= -55; y++) pillar.push([0, y, 3]);
+    const w = makeWorld([...floor, ...pillar], {
+        mode: 'survival',
+        at: [0.5, -60, -6.5],
+        path: (m, g) => (g.y === -60 ? 'success' : 'noPath'),
+    });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 20, slot: 36 }];
+    const r = await w.run('place', { x: 0, y: -54, z: 3, block: 'oak_planks' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    const mv = r.details.result.movement;
+    assert.equal(mv.mode, 'scaffold');
+    assert.ok(mv.scaffoldPlaced >= 1);
+    assert.equal(mv.scaffoldRemoved, mv.scaffoldPlaced);
+    assert.equal(w.cells.get('0,-54,3'), 'oak_planks');
 });
 test('air is rejected (place never removes)', async () => {
     const w = makeWorld(floor);
@@ -523,6 +542,25 @@ test('place_box on a hillside follows the ground: cells inside the hill count as
     assert.equal(w.cells.get('0,-58,1'), 'oak_planks');
     assert.equal(w.cells.get('2,-60,2'), 'oak_planks');
     assert.deepEqual(w.dug, []);
+});
+
+test('place_box clears leaves in its cells instead of refusing the box', async () => {
+    const canopy = [];
+    for (let x = 0; x <= 2; x++) canopy.push([x, -60, 0, 'oak_leaves']);
+    const w = makeWorld([...floor, ...canopy], { at: [0.5, -60, -2.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -60,
+        z2: 0,
+        shape: 'solid',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.obstructedCount, undefined);
+    for (const x of [0, 1, 2]) assert.equal(w.cells.get(`${x},-60,0`), 'oak_planks');
 });
 
 test('place_box roof over walls lays no foundation inside the room', async () => {

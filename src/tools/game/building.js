@@ -7,7 +7,7 @@ const CELL_MS = 20000;
 
 export function createBuilding(ctx) {
     const {
-        SCAFFOLD,
+        scaffoldName,
         add,
         at,
         body,
@@ -205,7 +205,8 @@ export function createBuilding(ctx) {
             const plain = new Movements(active);
             guardBuiltBlocks(active, plain);
             plain.allowFreeMotion = false;
-            const scafId = active.registry?.itemsByName?.[SCAFFOLD]?.id;
+            const scafName = scaffoldName(active);
+            const scafId = active.registry?.itemsByName?.[scafName]?.id;
             const checked = [];
             let chosen = null,
                 moves = null,
@@ -237,8 +238,8 @@ export function createBuilding(ctx) {
                         ? Infinity
                         : active.inventory
                               .items()
-                              .filter(i => i.name === SCAFFOLD)
-                              .reduce((n, i) => n + i.count, 0);
+                              .filter(i => i.name === scafName)
+                              .reduce((n, i) => n + i.count, 0) - (scafName === a.block ? 1 : 0);
                 let tooTall = 0;
                 for (const c of candidates.filter(c => !c.standable)) {
                     let g = c.stand.y - 1,
@@ -263,12 +264,17 @@ export function createBuilding(ctx) {
                     'scaffold',
                 );
                 if (base) {
-                    chosen = { ...base.tower, pathLength: base.pathLength, towerBase: base.tower.base };
+                    chosen = {
+                        ...base.tower,
+                        pathLength: base.pathLength,
+                        towerBase: base.tower.base,
+                        scaffold: scafName,
+                    };
                     moves = plain;
                     mode = 'scaffold';
                 }
                 if (!base && tooTall)
-                    scafShort = `${tooTall} spot(s) need a taller ${SCAFFOLD} tower than the ${scafHave} ${SCAFFOLD} you carry`;
+                    scafShort = `${tooTall} spot(s) need a taller ${scafName} tower than the ${scafHave} ${scafName} you carry`;
             }
             if (!chosen && !bridgeTried) {
                 const done = await bridge();
@@ -277,7 +283,7 @@ export function createBuilding(ctx) {
             if (!chosen) {
                 const c = candidates[0];
                 const why = checked.length
-                    ? `none of the ${checked.length} nearest could be reached by walking or by a dirt scaffold tower`
+                    ? `none of the ${checked.length} nearest could be reached by walking or by a scaffold tower`
                     : 'all of them are in mid-air with no ground within 8 blocks below to stand on or tower up from';
                 const br =
                     (bridgeTried?.unreachable
@@ -295,7 +301,7 @@ export function createBuilding(ctx) {
                 if (mode === 'scaffold') {
                     if (
                         active.game?.gameMode === 'creative' &&
-                        !active.inventory.findInventoryItem(SCAFFOLD) &&
+                        !active.inventory.findInventoryItem(scafName) &&
                         active.creative?.setInventorySlot
                     ) {
                         const Item = (await import('prismarine-item')).default(active.registry ?? active.version);
@@ -380,7 +386,7 @@ export function createBuilding(ctx) {
     }
     add(
         'place',
-        'Place one block at (x,y,z). Moves you first if needed: walks or climbs, or builds temporary dirt scaffolding, to a spot within reach with a clear view of a solid neighbouring face; over a drop (e.g. building a bridge out from an edge) it stands on the block beside the target, sneaks to its edge and places against its side, like a player bridging; then makes ONE placement attempt and removes the scaffolding it built. If the cell holds natural terrain (grass, dirt, stone, sand, leaves...) it mines that out first; built blocks are never removed. Result reports the movement taken (none/walk/climb/scaffold). Failures return code, reason, next (a suggested call), repeat (this cell failed before) and, for no_support, missingSupport (which block to place first).',
+        'Place one block at (x,y,z). Moves you first if needed: walks or climbs, or builds a temporary scaffold tower (from dirt, cobblestone or planks you carry), to a spot within reach with a clear view of a solid neighbouring face; over a drop (e.g. building a bridge out from an edge) it stands on the block beside the target, sneaks to its edge and places against its side, like a player bridging; then makes ONE placement attempt and removes the scaffolding it built. If the cell holds natural terrain (grass, dirt, stone, sand, leaves...) it mines that out first; built blocks are never removed. Result reports the movement taken (none/walk/climb/scaffold). Failures return code, reason, next (a suggested call), repeat (this cell failed before) and, for no_support, missingSupport (which block to place first).',
         { ...coords, block: name },
         (a, { bot: active, signal }) => placeBlock(active, a, signal),
         { ...body, required: ['x', 'y', 'z', 'block'] },
@@ -554,7 +560,7 @@ export function createBuilding(ctx) {
     );
     add(
         'place_box',
-        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on. On a slope, cells inside natural ground count as filled by it (groundFilled) and gaps of up to 2 blocks under the bottom layer are filled as a foundation, so the box follows the ground. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural terrain such as dirt, grass and leaves is cleared first). Pick a clear site: y1 is usually the ground level you stand on. On a slope, cells inside natural ground count as filled by it (groundFilled) and gaps of up to 2 blocks under the bottom layer are filled as a foundation, so the box follows the ground. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
         {
             block: name,
             x1: coords.x,
@@ -642,13 +648,9 @@ export function createBuilding(ctx) {
                     continue;
                 }
                 const b = at(active, cells[i].x, cells[i].y, cells[i].z);
-                // Leaves count as obstructions too: they sit in tree canopies that place() rarely reaches.
-                if (
-                    b &&
-                    b.name !== a.block &&
-                    !replaceable.includes(b.name) &&
-                    (!NATURAL_TERRAIN.test(b.name) || /leaves/.test(b.name))
-                ) {
+                // Natural terrain, leaves included, is cleared by place() the way a player breaks leaves
+                // overhanging a roof; logs and built blocks are left alone and reported.
+                if (b && b.name !== a.block && !replaceable.includes(b.name) && !NATURAL_TERRAIN.test(b.name)) {
                     obstructed.push({ at: cells[i], block: b.name });
                     cells.splice(i, 1);
                 }

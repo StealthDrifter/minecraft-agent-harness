@@ -263,6 +263,16 @@ export function createPlacement(ctx) {
     }
     const placeFailures = new Map();
     const SCAFFOLD = 'dirt';
+    // A tower is built from what you carry, the way a player pillars up: dirt or rubble first, else the
+    // planks you have most of. Every tower block is removed again afterwards.
+    const SCAFFOLD_PREFS = ['dirt', 'cobblestone', 'cobbled_deepslate', 'netherrack'];
+    function scaffoldName(active) {
+        if (active.game?.gameMode === 'creative') return SCAFFOLD;
+        const items = active.inventory?.items?.() ?? [];
+        for (const n of SCAFFOLD_PREFS) if (items.some(i => i.name === n)) return n;
+        const planks = items.filter(i => /_planks$/.test(i.name)).sort((p, q) => q.count - p.count)[0];
+        return planks?.name ?? SCAFFOLD;
+    }
     const tooCloseToPlace = (feet, cell) =>
         Math.hypot(feet.x - cell.x, feet.y - cell.y, feet.z - cell.z) < 1.1 ||
         Math.hypot(feet.x - cell.x, feet.y + 1 - cell.y, feet.z - cell.z) < 1.1;
@@ -414,7 +424,8 @@ export function createPlacement(ctx) {
         }
     }
     async function tower(active, chosen, signal, placedCells) {
-        const item = active.inventory.findInventoryItem(SCAFFOLD);
+        const name = chosen.scaffold ?? scaffoldName(active);
+        const item = active.inventory.findInventoryItem(name);
         if (!item) throw new Error('no scaffold block available');
         await active.equip(item, 'hand');
         const V = active.entity.position.constructor;
@@ -433,12 +444,12 @@ export function createPlacement(ctx) {
             try {
                 await active.placeBlock(below, new V(0, 1, 0));
             } catch (error) {
-                if (at(active, cell.x, cell.y, cell.z)?.name !== SCAFFOLD)
+                if (at(active, cell.x, cell.y, cell.z)?.name !== name)
                     throw new Error(
                         `scaffold at ${cellKey(cell)} refused: ${String(error?.message ?? error).slice(0, 80)}`,
                     );
             }
-            placedCells.push(cell);
+            placedCells.push({ ...cell, name });
             for (let i = 0; i < 40 && !(active.entity.onGround && active.entity.position.y >= floorY + 0.99); i++)
                 await new Promise(r => setTimeout(r, 100));
             if (!(active.entity.position.y >= floorY + 0.99))
@@ -452,7 +463,7 @@ export function createPlacement(ctx) {
         for (const c of sorted) {
             if (cellKey(c) === cellKey(target)) continue;
             const b = at(active, c.x, c.y, c.z);
-            if (b?.name !== SCAFFOLD) {
+            if (b?.name !== (c.name ?? SCAFFOLD)) {
                 left.push({ ...c, reason: `now ${b?.name ?? 'unloaded'}, not touched` });
                 continue;
             }
@@ -597,6 +608,7 @@ export function createPlacement(ctx) {
     }
     return {
         SCAFFOLD,
+        scaffoldName,
         bridgeApproach,
         bridgeClick,
         fmt,
