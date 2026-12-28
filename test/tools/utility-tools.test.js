@@ -398,3 +398,10 @@ test('craft boxed in a shaft puts the crafting table above your head and takes i
     assert.equal(w.counts.wooden_pickaxe, 1);
     assert.equal(w.counts.crafting_table, 1);
 });
+
+test('gathering stone without a pickaxe says what the cheapest pickaxe takes against what you carry', async () => {
+    const w = makeWorld([[2, -60, 0, 'stone']], { oak_planks: 8 });
+    const out = await w.run('gather', { block: 'stone', count: 2 });
+    assert.equal(failureCode(out), 'missing_item');
+    assert.match(out.details.error, /One wooden_pickaxe takes 3 oak_planks \(you have 8\) \+ 2 stick \(you have 0\)/);
+});

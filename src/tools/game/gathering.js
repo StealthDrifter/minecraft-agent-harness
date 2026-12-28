@@ -36,7 +36,28 @@ export function toolShortfall(active, blockNames) {
         .map(id => reg.items?.[id]?.name)
         .filter(Boolean);
     if (!tools.length || tools.some(t => carried.has(t))) return null;
-    return `${defs.map(d => d.name).join(' / ')} only drops anything when mined with ${tools.slice(0, 2).join(' or ')}${tools.length > 2 ? ' (or a better pickaxe-tier tool)' : ''}, and you carry none.`;
+    return `${defs.map(d => d.name).join(' / ')} only drops anything when mined with ${tools.slice(0, 2).join(' or ')}${tools.length > 2 ? ' (or a better pickaxe-tier tool)' : ''}, and you carry none.${recipeLine(active, tools[0])}`;
+}
+
+// What one craft of an item takes, set against what you carry, using the recipe variant you are
+// closest to having (e.g. birch_planks if that is the wood you hold).
+function recipeLine(active, itemName) {
+    const reg = active.registry;
+    const id = reg?.itemsByName?.[itemName]?.id;
+    let recipes = [];
+    try {
+        recipes = (id != null && active.recipesAll?.(id, null, true)) || [];
+    } catch {}
+    if (!recipes.length) return '';
+    const have = n =>
+        (active.inventory?.items?.() ?? []).filter(i => i.name === n).reduce((sum, i) => sum + i.count, 0);
+    const needs = r =>
+        (r.delta ?? []).filter(d => d.count < 0).map(d => ({ name: reg.items?.[d.id]?.name, n: -d.count }));
+    const score = r => needs(r).reduce((sum, x) => sum + Math.min(have(x.name), x.n), 0);
+    const best = recipes.slice().sort((p, q) => score(q) - score(p))[0];
+    const parts = needs(best).filter(x => x.name);
+    if (!parts.length) return '';
+    return ` One ${itemName} takes ${parts.map(x => `${x.n} ${x.name} (you have ${have(x.name)})`).join(' + ')}${best.requiresTable ? ', crafted at a crafting table' : ''}.`;
 }
 
 export function createGathering(ctx) {
