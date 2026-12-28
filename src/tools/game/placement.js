@@ -175,6 +175,21 @@ export function createPlacement(ctx) {
     async function placeOne(active, a) {
         if (['air', 'cave_air', 'void_air'].includes(a.block))
             throw withFailureCode(new Error('Removing a block requires explicit break_block.'), 'validation');
+        // Two-block-tall items (doors, tall flowers) also fill the cell above; the server silently
+        // refuses them when it is taken, so say so instead of reporting an unconfirmed click.
+        if (
+            /_door$|^(tall_grass|large_fern|sunflower|lilac|rose_bush|peony|tall_seagrass|small_dripleaf)$/.test(
+                a.block,
+            )
+        ) {
+            const up = at(active, a.x, a.y + 1, a.z);
+            if (up && !passable(up) && !replaceable.includes(up.name))
+                throw failWith(
+                    'occupied_target',
+                    `${a.block} is two blocks tall: it also needs ${a.x},${a.y + 1},${a.z} free, which holds ${up.name}. Clear that cell (break_block(${a.x},${a.y + 1},${a.z})) or pick a spot with two free cells.`,
+                    { target: { x: a.x, y: a.y, z: a.z }, above: { x: a.x, y: a.y + 1, z: a.z, block: up.name } },
+                );
+        }
         let bodies = bodiesIn(active, a);
         // Standing in the cell yourself: step to a free neighbouring spot first, as a player would.
         if (bodies.length === 1 && bodies[0] === 'you') {

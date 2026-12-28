@@ -207,6 +207,37 @@ test('scaffold in survival with no dirt towers with the planks you carry and rem
     assert.equal(mv.scaffoldRemoved, mv.scaffoldPlaced);
     assert.equal(w.cells.get('0,-54,3'), 'oak_planks');
 });
+test('place_box keeps a scaffold tower up between cells and takes it down at the end', async () => {
+    const pillar = [];
+    for (let y = -60; y <= -55; y++) pillar.push([0, y, 3]);
+    const w = makeWorld([...floor, ...pillar], {
+        at: [0.5, -60, -6.5],
+        path: (m, g) => (g.y === -60 ? 'success' : 'noPath'),
+    });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -54,
+        z1: 2,
+        x2: 0,
+        y2: -54,
+        z2: 3,
+        shape: 'solid',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    const res = r.details.result;
+    assert.equal(res.placedCount, 2, JSON.stringify(res).slice(0, 400));
+    assert.ok(res.scaffoldRemoved >= 1, JSON.stringify(res).slice(0, 400));
+    assert.ok(![...w.cells.values()].includes('dirt'), 'tower removed');
+    assert.equal(w.log.filter(l => l.startsWith('GOTO')).length, 1, w.log.join('\n'));
+});
+test('a door under a filled cell fails at once and names the block above', async () => {
+    const w = makeWorld([...floor, [2, -59, 0, 'oak_planks']], { at: [0.5, -60, -2.5] });
+    const r = await w.run('place', { x: 2, y: -60, z: 0, block: 'oak_door' });
+    assert.equal(failureCode(r), 'occupied_target');
+    assert.match(r.content[0].text, /two blocks tall.*2,-59,0.*oak_planks/);
+    assert.deepEqual(w.placed, []);
+});
 test('air is rejected (place never removes)', async () => {
     const w = makeWorld(floor);
     const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'air' });

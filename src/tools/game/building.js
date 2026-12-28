@@ -3,7 +3,7 @@ import { NATURAL_TERRAIN, guardBuiltBlocks } from './guards.js';
 import { PLACE_LINE_MS, PLACE_MS, untilAbort } from './runtime.js';
 import { choice, coords, integer, name, object } from './schema.js';
 
-const CELL_MS = 20000;
+const CELL_MS = 30000;
 
 export function createBuilding(ctx) {
     const {
@@ -31,7 +31,7 @@ export function createBuilding(ctx) {
         tower,
         walkTo,
     } = ctx;
-    async function placeBlock(active, a, signal) {
+    async function placeBlock(active, a, signal, opts = {}) {
         if (['air', 'cave_air', 'void_air'].includes(a.block))
             throw failWith('validation', 'Removing a block requires explicit break_block.', {
                 reason: 'place cannot remove blocks',
@@ -355,7 +355,12 @@ export function createBuilding(ctx) {
         } catch (error) {
             placeError = error;
         }
-        if (scaffolded.length) {
+        // place_box keeps a tower up for the cells after this one (a player roofing from a pillar)
+        // and removes it when the box is done.
+        if (scaffolded.length && Array.isArray(opts.keepScaffold) && !placeError) {
+            opts.keepScaffold.push(...scaffolded);
+            movement.scaffoldKept = scaffolded.length;
+        } else if (scaffolded.length) {
             const cleanup = signal?.aborted
                 ? { removed: 0, left: scaffolded.map(c => ({ ...c, reason: 'action aborted' })) }
                 : await removeScaffold(active, scaffolded, cell);
@@ -713,7 +718,8 @@ export function createBuilding(ctx) {
             const softEnd = end - Math.min(PLACE_MS / 2, (end - Date.now()) / 3);
             const done = new Set(),
                 present = new Set(),
-                failures = new Map();
+                failures = new Map(),
+                towers = [];
             let stopped = null;
             // Several passes: a cell with no support yet may get one from a neighbour placed later in the pass.
             for (let pass = 0; pass < 4 && !stopped; pass++) {
@@ -754,7 +760,9 @@ export function createBuilding(ctx) {
                             Math.max(0, cellOnly ? CELL_MS : overall),
                         );
                         try {
-                            const r = await placeBlock(active, { block: a.block, ...cell }, cellStop.signal);
+                            const r = await placeBlock(active, { block: a.block, ...cell }, cellStop.signal, {
+                                keepScaffold: towers,
+                            });
                             (r.alreadyPresent ? present : done).add(k);
                             failures.delete(k);
                             progress = true;
@@ -787,6 +795,16 @@ export function createBuilding(ctx) {
                     }
                 }
                 if (!progress || !failures.size) break;
+            }
+            // Take down towers kept between cells; a tower block that sits in one of the box's own cells
+            // and is the box's block stays as part of the build.
+            let towerCleanup = null;
+            if (towers.length && !signal?.aborted) {
+                const wanted = new Set(cells.map(cellKey));
+                const keep = towers.filter(t => wanted.has(cellKey(t)) && t.name === a.block);
+                for (const t of keep) done.add(cellKey(t));
+                const rest = towers.filter(t => !keep.includes(t));
+                towerCleanup = rest.length ? await removeScaffold(active, rest, { x: NaN, y: NaN, z: NaN }) : null;
             }
             const left = cells.length - done.size - present.size;
             // Floating bottom cells usually mean y1 was guessed: say where the ground under the box really is.
@@ -827,6 +845,12 @@ export function createBuilding(ctx) {
                 cells: cells.length,
                 ...(foundation.length ? { foundation: foundation.length } : {}),
                 ...(groundFilled.length ? { groundFilled: groundFilled.length } : {}),
+                ...(towerCleanup
+                    ? {
+                          scaffoldRemoved: towerCleanup.removed,
+                          ...(towerCleanup.left.length ? { scaffoldLeft: towerCleanup.left } : {}),
+                      }
+                    : {}),
                 ...(obstructed.length
                     ? { obstructedCount: obstructed.length, obstructed: obstructed.slice(0, 6) }
                     : {}),
