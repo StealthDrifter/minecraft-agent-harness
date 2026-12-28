@@ -1,3 +1,4 @@
+import { bodiesIn } from './occupancy.js';
 import { abortError, failWith, unknownName, withFailureCode } from './failures.js';
 import { item } from './observation.js';
 import { SMELT_MS, requireFunction, settleInventory, untilAbort } from './runtime.js';
@@ -33,6 +34,7 @@ export function createCrafting(ctx) {
                     const here = at(active, fx + dx, fy + dy, fz + dz),
                         below = at(active, fx + dx, fy + dy - 1, fz + dz);
                     if (!here || !['air', 'cave_air'].includes(here.name) || below?.boundingBox !== 'block') continue;
+                    if (bodiesIn(active, { x: fx + dx, y: fy + dy, z: fz + dz }).length) continue;
                     cells.push({
                         x: fx + dx,
                         y: fy + dy,

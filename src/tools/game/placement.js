@@ -1,5 +1,6 @@
 import { abortError, failWith, withFailureCode } from './failures.js';
 import { guardBuiltBlocks } from './guards.js';
+import { bodiesIn } from './occupancy.js';
 import { requireFunction } from './runtime.js';
 
 export function createPlacement(ctx) {
@@ -175,6 +176,17 @@ export function createPlacement(ctx) {
         if (['air', 'cave_air', 'void_air'].includes(a.block))
             throw withFailureCode(new Error('Removing a block requires explicit break_block.'), 'validation');
         const plan = placementPlan(active, a);
+        const bodies = bodiesIn(active, a);
+        if (bodies.length) {
+            const me = bodies.includes('you');
+            throw failWith(
+                'occupied_target',
+                me
+                    ? `You are standing in ${a.x},${a.y},${a.z}, and a block cannot be placed inside a player. Step off it first (go_to a cell 2 blocks away), then place.`
+                    : `${bodies.join(' and ')} ${bodies.length > 1 ? 'are' : 'is'} standing in ${a.x},${a.y},${a.z}, and a block cannot be placed inside a player or mob. Wait for them to move, ask them to, or pick another cell.`,
+                { target: { x: a.x, y: a.y, z: a.z }, occupiedBy: bodies },
+            );
+        }
         const placementBot = new Proxy(active, {
             get(target, key) {
                 if (key === 'dig')
