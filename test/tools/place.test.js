@@ -430,7 +430,7 @@ test('place_box over open air says where the ground under the box is', async () 
     assert.equal(failureCode(r), 'action_failed', JSON.stringify(r.details).slice(0, 500));
     assert.match(r.content[0].text, /ground under this box is at y=-61\. Use y1=-60/);
 });
-test('place_box with its bottom layer inside the ground refuses fast and gives the surface height', async () => {
+test('place_box with the whole box inside the ground refuses fast and gives the surface height', async () => {
     const hill = [];
     for (let x = -1; x <= 4; x++)
         for (let z = -1; z <= 4; z++) for (let y = -60; y <= -58; y++) hill.push([x, y, z, 'dirt']);
@@ -446,7 +446,7 @@ test('place_box with its bottom layer inside the ground refuses fast and gives t
         shape: 'walls',
     });
     assert.equal(failureCode(r), 'occupied_target', JSON.stringify(r.details).slice(0, 500));
-    assert.match(r.content[0].text, /underground.*surface here is at y=-58; use y1=-57/);
+    assert.match(r.content[0].text, /whole box is underground.*surface here is at y=-58; start at y1=-57/);
     assert.deepEqual(w.dug, []);
 });
 
@@ -493,6 +493,28 @@ test('place_box lays a foundation under the low side of a gentle slope', async (
     assert.equal(r.details.result.foundation, 5); // the walls' cells over the low part (x=1,2) get one block below
     assert.equal(w.cells.get('2,-60,2'), 'oak_planks');
     assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
+});
+
+test('place_box on a hillside follows the ground: cells inside the hill count as filled', async () => {
+    // Ground rises two blocks on the x=0 side; a wall box from y=-60 to -57 is half in the hill there.
+    const hill = [];
+    for (let z = -1; z <= 3; z++) for (let y = -60; y <= -59; y++) hill.push([0, y, z, 'dirt']);
+    const w = makeWorld([...floor, ...hill], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 2,
+        y2: -57,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.groundFilled, 6); // the hill's dirt in the x=0 wall (y=-60 and -59, z=0..2)
+    assert.equal(w.cells.get('0,-58,1'), 'oak_planks');
+    assert.equal(w.cells.get('2,-60,2'), 'oak_planks');
+    assert.deepEqual(w.dug, []);
 });
 
 test('shelter digs three blocks down into the ground and seals the opening above your head', async () => {

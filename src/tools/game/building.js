@@ -554,7 +554,7 @@ export function createBuilding(ctx) {
     );
     add(
         'place_box',
-        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on; on a gentle slope gaps of up to 2 blocks under the bottom layer are filled as a foundation. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs, leaves or built blocks are left as they are and reported (natural ground such as dirt and grass is dug out). Pick a clear site: y1 is usually the ground level you stand on. On a slope, cells inside natural ground count as filled by it (groundFilled) and gaps of up to 2 blocks under the bottom layer are filled as a foundation, so the box follows the ground. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
         {
             block: name,
             x1: coords.x,
@@ -590,19 +590,18 @@ export function createBuilding(ctx) {
             // Cells holding something place() will not clear (logs, built blocks, chests...) are left
             // alone up front and reported, instead of costing a slow failed attempt each.
             const obstructed = [];
-            // A cell inside solid ground (natural block with more solid ground on top) cannot be dug out
-            // from outside: the box was put below the surface.
+            // A cell that is part of the ground (natural solid block resting on more solid ground) is
+            // already filled: on a slope the box's bottom follows the ground instead of digging it out.
             const buried = c => {
                 const b = at(active, c.x, c.y, c.z),
-                    above = at(active, c.x, c.y + 1, c.z);
+                    below = at(active, c.x, c.y - 1, c.z);
                 return (
                     b &&
                     NATURAL_TERRAIN.test(b.name) &&
                     !/leaves/.test(b.name) &&
                     solidSupport(b) &&
-                    above &&
-                    NATURAL_TERRAIN.test(above.name) &&
-                    solidSupport(above)
+                    below &&
+                    solidSupport(below)
                 );
             };
             const surfaceAt = (x, z) => {
@@ -613,9 +612,11 @@ export function createBuilding(ctx) {
                 }
                 return null;
             };
-            const bottom = cells.filter(c => c.y === y0);
-            const buriedCount = bottom.filter(buried).length;
-            if (bottom.length && buriedCount * 2 > bottom.length) {
+            // On a slope the box's bottom follows the ground, as a player's wall would: cells inside
+            // natural ground are already filled by it and are skipped. Only a box that is underground
+            // everywhere is refused.
+            const groundFilled = cells.filter(buried);
+            if (cells.length && groundFilled.length === cells.length) {
                 const tops = [
                     [x0, z0],
                     [x1, z0],
@@ -628,23 +629,15 @@ export function createBuilding(ctx) {
                     hi = Math.max(...tops);
                 throw failWith(
                     'occupied_target',
-                    `The bottom layer y1=${y0} is underground: ${buriedCount} of its ${bottom.length} cells are inside solid ground.` +
+                    `The whole box is underground: all ${cells.length} cells are inside solid ground.` +
                         (tops.length
-                            ? ` The surface here is at y=${lo === hi ? lo : `${lo}..${hi}`}; use y1=${hi + 1} to build on top of it${lo !== hi ? ' (or level the ground with break_area first)' : ''}.`
+                            ? ` The surface here is at y=${lo === hi ? lo : `${lo}..${hi}`}; start at y1=${lo + 1} or above.`
                             : ' Pick a y1 one above the ground you stand on.'),
-                    {
-                        buried: buriedCount,
-                        bottomCells: bottom.length,
-                        ...(tops.length ? { surfaceY: { min: lo, max: hi } } : {}),
-                    },
+                    { buried: cells.length, ...(tops.length ? { surfaceY: { min: lo, max: hi } } : {}) },
                 );
             }
             for (let i = cells.length - 1; i >= 0; i--) {
                 if (buried(cells[i])) {
-                    obstructed.push({
-                        at: cells[i],
-                        block: `${at(active, cells[i].x, cells[i].y, cells[i].z).name} (underground)`,
-                    });
                     cells.splice(i, 1);
                     continue;
                 }
@@ -685,7 +678,12 @@ export function createBuilding(ctx) {
             // On uneven ground, fill gaps of up to 2 blocks under the bottom layer with the same block,
             // the way a player lays a foundation on the low side of a slope.
             const foundation = [];
-            for (const c of cells.filter(c => c.y === y0)) {
+            const lowest = new Map();
+            for (const c of cells) {
+                const k = `${c.x},${c.z}`;
+                if (!lowest.has(k) || lowest.get(k).y > c.y) lowest.set(k, c);
+            }
+            for (const c of [...lowest.values()].filter(c => c.y === y0)) {
                 let g = null;
                 for (let y = y0 - 1; y >= y0 - 3; y--) {
                     const b = at(active, c.x, y, c.z);
@@ -818,6 +816,7 @@ export function createBuilding(ctx) {
                 box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
                 cells: cells.length,
                 ...(foundation.length ? { foundation: foundation.length } : {}),
+                ...(groundFilled.length ? { groundFilled: groundFilled.length } : {}),
                 ...(obstructed.length
                     ? { obstructedCount: obstructed.length, obstructed: obstructed.slice(0, 6) }
                     : {}),

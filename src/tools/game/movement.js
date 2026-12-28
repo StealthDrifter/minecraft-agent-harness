@@ -165,10 +165,20 @@ export function createMovement(ctx) {
             while (!reached && !signal?.aborted && flat() > 20 && left() > 30000 && legs.length < 8) {
                 const q = active.entity.position,
                     d0 = flat(),
-                    step = Math.min(16, d0 - 6);
-                const wx = Math.round(q.x + ((a.x - q.x) / d0) * step),
-                    wz = Math.round(q.z + ((a.z - q.z) / d0) * step);
-                const wy = openGroundY(active, wx, wz, Math.floor(q.y));
+                    heading = Math.atan2(a.z - q.z, a.x - q.x);
+                // Straight toward the target first; if that spot is water, a cliff or blocked, try
+                // shorter steps and up to 45 degrees to either side.
+                let wx, wy, wz;
+                search: for (const step of [16, 11, 7].map(s => Math.min(s, d0 - 6)))
+                    for (const turn of [0, 0.4, -0.4, 0.8, -0.8]) {
+                        const x = Math.round(q.x + Math.cos(heading + turn) * step),
+                            z = Math.round(q.z + Math.sin(heading + turn) * step),
+                            y = openGroundY(active, x, z, Math.floor(q.y));
+                        if (y != null) {
+                            [wx, wy, wz] = [x, y, z];
+                            break search;
+                        }
+                    }
                 if (wy == null) break;
                 await attemptTo(wx, wy, wz, 3);
                 const gained = d0 - flat();
