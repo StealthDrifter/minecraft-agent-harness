@@ -313,7 +313,10 @@ export function createCombat(ctx) {
                 'gravel',
             ];
             const wallOff = async t => {
-                const item = active.inventory?.items?.().find(i => WALL_BLOCKS.includes(i.name));
+                // Any log or planks will do as well as the listed rubble: they are what agents carry most.
+                const wallable = n => WALL_BLOCKS.includes(n) || /_(log|planks|wood)$/.test(n);
+                const items = active.inventory?.items?.() ?? [];
+                const item = items.find(i => WALL_BLOCKS.includes(i.name)) ?? items.find(i => wallable(i.name));
                 if (!item) return { ok: false, why: 'no blocks to wall with' };
                 const f = me().floored();
                 const dx = t.position.x - me().x,

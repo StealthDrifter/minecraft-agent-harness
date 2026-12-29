@@ -298,3 +298,27 @@ test('flee with a gone id and no hostiles fails with not_found', async () => {
         .catch(e => ({ err: String(e.message) }));
     assert.match(JSON.stringify(r), /378 is gone/);
 });
+test('flee walls off with logs when that is all you carry', async () => {
+    const tunnel = (x, y, z) => !(z === 0 && (y === 64 || y === 65) && x >= -6 && x <= 10);
+    const b = world(tunnel, [0.5, 64, 0.5]);
+    b.inventory.items = () => [{ name: 'birch_log', count: 10 }];
+    const placed = [];
+    b.pathfinder.setGoal = () => {};
+    b.placeBlock = async (ref, face) => {
+        const c = ref.position.offset(face.x, face.y, face.z);
+        const k = `${c.x},${c.y},${c.z}`;
+        placed.push(k);
+        const prev = b.blockAt;
+        b.blockAt = v => {
+            const p = v.floored ? v.floored() : v;
+            return `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}` === k
+                ? { name: 'birch_log', position: c, boundingBox: 'block' }
+                : prev(v);
+        };
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(2.7, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 5 });
+    assert.deepEqual(placed, ['1,64,0', '1,65,0']);
+    assert.equal(r.walled.block, 'birch_log');
+});

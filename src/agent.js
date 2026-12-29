@@ -718,6 +718,41 @@ export async function startAgent(settings, options = {}) {
                         const r = out?.details?.result ?? out?.details ?? {};
                         record('reflex', { by, id, choice, hostilesNear, armed, result: r });
                         if (r.error || r.cancelled) return;
+                        // Pinned with nowhere to run: the pathfinder cannot route through the mobs standing in
+                        // the gaps, so running again only takes more hits. Swing back as a player would; the
+                        // knockback opens room, and the next hit brings the reflex back to try running again.
+                        if (r.cornered && !r.safe && bot.health > 0 && !stop.signal.aborted) {
+                            const pos = bot.entity?.position;
+                            const foe =
+                                [bot.entities?.[id], ...Object.values(bot.entities ?? {})]
+                                    .filter(
+                                        e =>
+                                            e &&
+                                            e !== bot.entity &&
+                                            isHostile(e) &&
+                                            pos &&
+                                            e.position?.distanceTo?.(pos) <= 4,
+                                    )
+                                    .sort((p, q) => p.position.distanceTo(pos) - q.position.distanceTo(pos))[0] ?? null;
+                            if (foe) {
+                                const out = await attack.execute(
+                                    'reflex',
+                                    { id: foe.id, chase: false, seconds: 6, stop_at_health: 0 },
+                                    stop.signal,
+                                );
+                                const fr = out?.details?.result ?? out?.details ?? {};
+                                record('reflex', { by, id: foe.id, choice: 'cornered_fight', result: fr });
+                                if (!(fr.error || fr.cancelled) && fr.swings > 0)
+                                    runner?.enqueue(
+                                        {
+                                            kind: 'reflex',
+                                            text: `Your reflexes tried to run from ${by} ${id} but you were cornered, so you swung back at ${foe.name ?? 'it'} ${foe.id}: ${fr.landed ?? 0} hits landed${fr.targetDied ? ', it died' : ''}; health now ${Math.round(bot.health)}/20.`,
+                                        },
+                                        { key: 'reflex', urgent: false },
+                                    );
+                                return;
+                            }
+                        }
                         runner?.enqueue(
                             {
                                 kind: 'reflex',
