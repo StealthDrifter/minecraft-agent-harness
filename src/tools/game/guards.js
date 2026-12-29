@@ -88,9 +88,15 @@ export function edgeGuardTick(bot) {
         qx = p.x + (v.x / sp) * 0.7,
         qz = p.z + (v.z / sp) * 0.7,
         fy = Math.floor(p.y + 0.01);
+    // The pathfinder bridges a gap by walking to its edge and placing a floor block there; that is a
+    // planned step, not a fall.
+    if (bot.pathfinder?.isBuilding?.()) return false;
+    const planned =
+        bot.pi_plannedFloor && bot.pi_plannedFloor.at > Date.now() - 60000 ? bot.pi_plannedFloor.cells : null;
     let worst = null;
     for (const cx of new Set([Math.floor(qx - 0.3), Math.floor(qx + 0.3)]))
         for (const cz of new Set([Math.floor(qz - 0.3), Math.floor(qz + 0.3)])) {
+            if (planned?.has(`${cx},${fy - 1},${cz}`)) return false;
             const feet = cellAt(bot, cx, fy, cz);
             if (!feet || feet.boundingBox === 'block') return false;
             const drop = openDropBelow(bot, cx, fy, cz);
@@ -108,9 +114,23 @@ export function edgeGuardTick(bot) {
     return true;
 }
 
+// Cells the pathfinder's current route will place a block into (bridging, pillaring).
+export function plannedPlacements(path) {
+    const cells = new Set();
+    for (const node of path ?? [])
+        for (const t of node?.toPlace ?? [])
+            if (!t.useOne) cells.add(`${t.x + (t.dx ?? 0)},${t.y + (t.dy ?? 0)},${t.z + (t.dz ?? 0)}`);
+    return cells;
+}
+
 export function installEdgeGuard(bot) {
     if (typeof bot?.on !== 'function' || bot.pi_edgeGuardInstalled) return;
     bot.pi_edgeGuardInstalled = true;
+    bot.on('path_update', r => {
+        try {
+            bot.pi_plannedFloor = { at: Date.now(), cells: plannedPlacements(r?.path) };
+        } catch {}
+    });
     bot.on('physicsTick', () => {
         try {
             edgeGuardTick(bot);

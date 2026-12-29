@@ -7,6 +7,7 @@ import {
     edgeGuardTick,
     openDropBelow,
 } from '../../src/tools/game-tools.js';
+import { plannedPlacements } from '../../src/tools/game/guards.js';
 
 function world(solidFn, start, names = {}) {
     const gone = new Set(),
@@ -185,4 +186,21 @@ test('go_to reports a stop at a drop as drop_ahead with the hole position', asyn
     assert.equal(r.isError, true);
     assert.match(JSON.stringify(r), /drop_ahead/);
     assert.match(JSON.stringify(r), /open drop of more than 8 blocks at 1,64,0/);
+});
+
+test('edge guard lets the pathfinder walk to a gap it is about to bridge', () => {
+    const b = world(shaft, [0.75, 64, 0.5]);
+    b.entity.velocity = new Vec3(0.2, 0, 0);
+    // A bridging step as the pathfinder plans it: from 0,64,0 place against the floor toward +x.
+    b.pi_plannedFloor = {
+        at: Date.now(),
+        cells: plannedPlacements([{ x: 1, y: 64, z: 0, toPlace: [{ x: 0, y: 63, z: 0, dx: 1, dy: 0, dz: 0 }] }]),
+    };
+    assert.equal(edgeGuardTick(b), false);
+    b.pi_plannedFloor.at = Date.now() - 120000;
+    assert.equal(edgeGuardTick(b), true, 'a stale plan does not count');
+    const c = world(shaft, [0.75, 64, 0.5]);
+    c.entity.velocity = new Vec3(0.2, 0, 0);
+    c.pathfinder.isBuilding = () => true;
+    assert.equal(edgeGuardTick(c), false, 'nor while it is placing');
 });
