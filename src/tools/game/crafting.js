@@ -4,6 +4,9 @@ import { item } from './observation.js';
 import { SMELT_MS, requireFunction, settleInventory, untilAbort } from './runtime.js';
 import { choice, coords, count, name } from './schema.js';
 
+const SMELTABLE =
+    /^(raw_(iron|gold|copper)|.+_ore|ancient_debris|beef|porkchop|chicken|mutton|rabbit|cod|salmon|potato|kelp|chorus_fruit|cactus|sea_pickle|wet_sponge|clay_ball|clay|sand|red_sand|cobblestone|cobbled_deepslate|stone|stone_bricks|deepslate_bricks|deepslate_tiles|nether_bricks|polished_blackstone_bricks|netherrack|basalt|quartz_block|sandstone|red_sandstone|terracotta|(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_terracotta|resin_clump|.+_(log|wood|stem|hyphae)|(iron|golden)_(sword|pickaxe|axe|shovel|hoe|helmet|chestplate|leggings|boots|horse_armor)|chainmail_(helmet|chestplate|leggings|boots))$/;
+
 export function createCrafting(ctx) {
     const {
         add,
@@ -310,6 +313,10 @@ export function createCrafting(ctx) {
         'Smelt count of an INPUT item in a furnace, in one call: e.g. cobblestone -> stone, stone -> smooth_stone, raw_iron -> iron_ingot, sand -> glass, oak_log -> charcoal. Uses a furnace within 24 blocks (walks to it), or places one from your inventory (crafting one from 8 cobblestone first if needed; the furnace stays placed). Loads input and enough fuel (coal/charcoal preferred, else planks/logs; or give fuel), waits and collects the output. Each item takes ~10 s of game time, longer if the server is slowed: if time runs out the rest keeps cooking and the result says what to call next.',
         { input: name, count, fuel: name },
         async (a, { bot: active, signal, deadline }) => {
+            // A furnace only takes things that cook or smelt into something; anything else (already
+            // cooked food, ingots, glass) would sit in the slot and never change.
+            if (!SMELTABLE.test(a.input))
+                throw failWith('validation', `${a.input} does not smelt or cook into anything in a furnace.`, {});
             if (a.fuel && fuelValue(a.fuel) === null)
                 throw failWith(
                     'validation',

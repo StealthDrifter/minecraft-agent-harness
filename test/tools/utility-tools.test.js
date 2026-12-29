@@ -257,6 +257,16 @@ test('smelt loads input and fuel into a nearby furnace, waits and collects the o
     assert.ok(w.log.includes('CLOSE furnace'));
 });
 
+test('smelt refuses what a furnace cannot change, such as food already cooked', async () => {
+    const w = makeWorld([[2, -60, 0, 'furnace']], { cooked_mutton: 3, oak_planks: 5 }, { furnace: 'stone' });
+    const r = await w.run('smelt', { input: 'cooked_mutton', count: 3 });
+    assert.equal(failureCode(r), 'validation');
+    assert.match(r.details.error, /does not smelt or cook/);
+    assert.equal(w.counts.cooked_mutton, 3);
+    const raw = makeWorld([[2, -60, 0, 'furnace']], { mutton: 2, oak_planks: 5 }, { furnace: 'cooked_mutton' });
+    assert.equal((await raw.run('smelt', { input: 'mutton', count: 2 })).isError, undefined);
+});
+
 test('smelt prefers coal and fails cleanly with no fuel', async () => {
     const w = makeWorld([[2, -60, 0, 'furnace']], { raw_iron: 3, coal: 2, oak_planks: 5 }, { furnace: 'iron_ingot' });
     const r = await w.run('smelt', { input: 'raw_iron', count: 3 });
