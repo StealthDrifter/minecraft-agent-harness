@@ -107,13 +107,17 @@ finding it.
 
 ## Local village run
 
-`examples/village-local.json` is the same four villagers on a local `qwen3.5-4b@q4_k_m` through LM Studio. Load the
-model with `parallel` at least the number of agents. With Unified KV Cache off, LM Studio gives every slot the full
-`context_length` (the server log shows `n_ctx_slot` equal to it and a total of that times `parallel`), so set it to
-about `contextWindow` and expect KV memory to grow with the number of agents. With it on, the slots share one
-context. Staggering helps because requests then rarely mix prompt processing with generation. A 4B model follows
-orders but builds poorly; see [configuration](configuration.md#openai-responses-compatible-endpoints) for a measured
-Qwen3.6-35B-A3B setup that ran three agents beside the server on a 12 GB card.
+`examples/village-local.json` is three of those villagers on a local Qwen3.6-35B-A3B through LM Studio, loaded as
+described in [configuration](configuration.md#openai-responses-compatible-endpoints) (three parallel slots beside the
+server on a 12 GB card). `examples/helpers-local.json` is the same team with only a standing role, "Help the player and
+follow their orders", for giving them one order after another.
+
+Load the model with `parallel` at least the number of agents: with fewer slots than agents, the slots keep swapping
+between agents and every turn re-reads its whole prompt (measured: generation fell from about 33 to 1.5 tokens/s). With
+Unified KV Cache off, LM Studio gives every slot the full `context_length` (the server log shows `n_ctx_slot` equal to
+it and a total of that times `parallel`), so set it to about `contextWindow` and expect KV memory to grow with the
+number of agents. Staggering helps because requests then rarely mix prompt processing with generation. A 4B model
+follows orders but builds poorly.
 
 ## Village run on OpenRouter
 
