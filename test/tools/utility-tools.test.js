@@ -384,6 +384,22 @@ test('drop_item to: unknown player fails without dropping; nearby player gets a 
     assert.ok(w2.log.includes('TOSS 3 stick'));
 });
 
+test('drop_item to: a player with no route to them gives up at once, not after a minute', async () => {
+    const ada = { username: 'Ada', entity: { position: new Vec3(6.5, -55, 0.5) } };
+    const w = makeWorld([], { stick: 3 }, { players: { Ada: ada } });
+    let tries = 0;
+    w.b.pathfinder.goto = async () => {
+        tries++;
+        throw new Error('No path to the goal!');
+    };
+    const started = Date.now();
+    const r = await w.run('drop_item', { item: 'stick', count: 3, to: 'Ada' });
+    assert.equal(failureCode(r), 'no_path');
+    assert.match(r.details.error, /No path/);
+    assert.ok(Date.now() - started < 5000 && tries <= 2, `tries ${tries}`);
+    assert.equal(w.counts.stick, 3, 'nothing dropped');
+});
+
 test('craft shortfall names the plain material and its stand-ins when you have none of any', async () => {
     const w = makeWorld([], { stick: 2, crafting_table: 1 });
     const r = await w.run('craft', { item: 'stone_pickaxe', count: 1 });

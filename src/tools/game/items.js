@@ -120,6 +120,8 @@ export function createItems(ctx) {
                         active.pathfinder.setMovements(new Movements(active));
                         while (Date.now() < until && active.entity.position.distanceTo(target.position) > 1.8) {
                             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                            const legStart = Date.now();
+                            lastErr = null;
                             try {
                                 await withDeadline(
                                     active,
@@ -132,7 +134,10 @@ export function createItems(ctx) {
                                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                                 lastErr = error;
                             }
+                            const was = target.position.clone?.() ?? target.position;
                             target = active.players?.[pl.username]?.entity ?? target;
+                            // No route to someone standing still will not appear by asking again.
+                            if (lastErr && Date.now() - legStart < 2000 && target.position.distanceTo(was) < 1) break;
                         }
                     } finally {
                         signal?.removeEventListener('abort', onAbort);
@@ -142,7 +147,7 @@ export function createItems(ctx) {
                             me = active.entity.position;
                         throw failWith(
                             'no_path',
-                            `Could not get next to ${a.to} within a minute: they are at ${Math.round(t.x)},${Math.round(t.y)},${Math.round(t.z)}, ${Math.round(me.distanceTo(t))} blocks from you${lastErr ? ` (${String(lastErr?.message ?? lastErr).slice(0, 60)})` : ''}. Nothing was dropped. Ask them to stay put or come to you, or put the items in a chest.`,
+                            `Could not get next to ${a.to}: they are at ${Math.round(t.x)},${Math.round(t.y)},${Math.round(t.z)}, ${Math.round(me.distanceTo(t))} blocks from you${lastErr ? ` (${String(lastErr?.message ?? lastErr).slice(0, 60)})` : ''}. Nothing was dropped. Ask them to stay put or come to you, or put the items in a chest.`,
                             {},
                         );
                     }
