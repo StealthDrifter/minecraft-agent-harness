@@ -732,6 +732,14 @@ export async function startAgent(settings, options = {}) {
                     }
                 };
                 try {
+                    // The hit that brought the reflex here also interrupted the work in hand (gather, place
+                    // and so on); give that a moment to unwind rather than skip as if the agent were busy.
+                    for (
+                        let i = 0;
+                        i < 15 && actionRunner.status.active && interruptsOnHit(actionRunner.status.active, true);
+                        i++
+                    )
+                        await new Promise(r => setTimeout(r, 100));
                     if (!attack || actionRunner.status.active || !(bot.health > 0) || !bot.entities?.[id]) {
                         record('reflex_skipped', {
                             by,
