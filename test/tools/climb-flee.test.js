@@ -154,9 +154,9 @@ const awayMover = (b, ok = () => true) => {
         for (let k = 0; k < 72; k++) {
             const a = (k * Math.PI) / 36;
             const n = {
-                x: Math.round(b.entity.position.x + 32 * Math.cos(a)),
+                x: Math.round(b.entity.position.x + 44 * Math.cos(a)),
                 y: 64,
-                z: Math.round(b.entity.position.z + 32 * Math.sin(a)),
+                z: Math.round(b.entity.position.z + 44 * Math.sin(a)),
             };
             if (!ok(n)) continue;
             const h = -g.points.reduce((s, p) => s + Math.hypot(n.x - p.x, n.z - p.z), 0) + 0 * g.heuristic(n);
@@ -229,10 +229,29 @@ test('flee keeps going past 16 blocks from a skeleton until it is out of bow ran
     assert.ok(r.distanceNow >= 24, JSON.stringify(r));
 });
 
+test('flee keeps going from a zombie until it is past the 35 blocks a zombie keeps chasing', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    b.goals = [];
+    b.entities[11] = { id: 11, name: 'zombie', type: 'hostile', position: new Vec3(5, 64, 0) };
+    b.pi_lastAttacker = 11;
+    let step = 0;
+    b.pathfinder.setGoal = g => {
+        if (!g) return;
+        b.goals.push(g);
+        step++;
+        b.entity.position = new Vec3(step === 1 ? -14.5 : step === 2 ? -25.5 : -36.5, 64, 0.5);
+    };
+    const r = await run(b, 'flee', { seconds: 5 });
+    assert.ok(!b.goals[0].isEnd({ x: -20, y: 64, z: 0 }), 'goal still wants more room from a zombie at 25 blocks');
+    assert.ok(b.goals.length >= 3);
+    assert.equal(r.safe, true);
+    assert.ok(r.distanceNow >= 36, JSON.stringify(r));
+});
+
 test('flee re-plans when a new hostile shows up mid-flight', async () => {
     const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
     b.goals = [];
-    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(3, 64, 0) };
+    b.entities[9] = { id: 9, name: 'spider', type: 'hostile', position: new Vec3(3, 64, 0) };
     let step = 0;
     b.pathfinder.setGoal = g => {
         if (!g) return;
@@ -240,7 +259,7 @@ test('flee re-plans when a new hostile shows up mid-flight', async () => {
         step++;
         if (step === 1) {
             b.entity.position = new Vec3(-6.5, 64, 0.5);
-            b.entities[11] = { id: 11, name: 'zombie', type: 'hostile', position: new Vec3(-9, 64, 0) };
+            b.entities[11] = { id: 11, name: 'spider', type: 'hostile', position: new Vec3(-9, 64, 0) };
         } else b.entity.position = new Vec3(-3.5, 64, 20.5);
     };
     const r = await run(b, 'flee', { seconds: 5 });
