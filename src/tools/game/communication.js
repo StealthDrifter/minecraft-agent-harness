@@ -87,6 +87,37 @@ export function createCommunication(ctx) {
             { required: [] },
         );
     }
+    // A model with nothing left to do can repeat "done, standing by" every few seconds. Saying nearly
+    // the same thing again when nobody has spoken since adds nothing, so it is not posted.
+    const said = [];
+    let heardAt = -Infinity;
+    bot.on?.('chat', username => {
+        if (username && username !== bot.username) heardAt = Date.now();
+    });
+    const words = t => new Set(t.toLowerCase().match(/[a-z0-9']{3,}/g) ?? []);
+    const repeatOf = t => {
+        const now = Date.now(),
+            w = words(t);
+        for (const p of said) {
+            if (now - p.at > 120000 || p.at < heardAt) continue;
+            const shared = [...w].filter(x => p.words.has(x)).length;
+            if (shared / Math.max(1, new Set([...w, ...p.words]).size) >= 0.5) return p;
+        }
+        return null;
+    };
+    const speak = t => {
+        const again = repeatOf(t);
+        if (again)
+            return {
+                posted: false,
+                reason: `not posted: you said nearly the same ${Math.round((Date.now() - again.at) / 1000)}s ago ("${again.text.slice(0, 80)}") and nobody has spoken since. If you have nothing to do until someone speaks to you, call wait; a new order or message wakes you.`,
+            };
+        assertSurvival(bot);
+        bot.chat(t);
+        said.push({ text: t, words: words(t), at: Date.now() });
+        if (said.length > 8) said.shift();
+        return { posted: true };
+    };
     add(
         'post_chat',
         'Post public speech. No slash commands, tool-command prose or newlines. Private DM text must not be disclosed here.',
@@ -100,9 +131,7 @@ export function createCommunication(ctx) {
                 /![A-Za-z]+/.test(a.text)
             )
                 throw new Error('Use plain speech, without commands or newlines.');
-            assertSurvival(bot);
-            bot.chat(a.text);
-            return { posted: true };
+            return speak(a.text);
         },
     );
     if (publicStatusUpdates) {
@@ -122,10 +151,9 @@ export function createCommunication(ctx) {
                     /![A-Za-z]+/.test(a.text)
                 )
                     throw new Error('Use plain speech, without commands or newlines.');
-                assertSurvival(bot);
-                bot.chat(a.text);
-                lastStatusAt = Date.now();
-                return { posted: true };
+                const out = speak(a.text);
+                if (out.posted) lastStatusAt = Date.now();
+                return out;
             },
         );
     }

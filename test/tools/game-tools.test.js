@@ -1601,3 +1601,23 @@ test('work waits for a running reflex to get clear; fight-or-flight choices do n
     assert.deepEqual(order, ['equip', 'work']);
     assert.match(r.details.log, /Waited \d+ s for your reflexes/);
 });
+test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
+    const { b, run } = setup();
+    const listeners = {};
+    b.on = (ev, fn) => (listeners[ev] = fn);
+    const fresh = setup({ bot: b });
+    const say = text => fresh.run('post_chat', { text });
+    assert.equal((await say('Wood collection is complete. I dropped 25 logs. Standing by.')).details.posted, true);
+    const again = await say('Wood collection task is complete, I dropped 25 oak logs. Standing by for orders.');
+    assert.equal(again.details.posted, false);
+    assert.match(again.details.reason, /call wait/);
+    assert.equal(
+        (await say('Heading to the forest to the east for more wood.')).details.posted,
+        true,
+        'new content is posted',
+    );
+    await delay(5);
+    listeners.chat('Tester', 'did you get the wood?');
+    assert.equal((await say('Wood collection is complete. I dropped 25 logs. Standing by.')).details.posted, true);
+    void run;
+});
