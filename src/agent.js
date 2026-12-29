@@ -43,6 +43,8 @@ import { setSettings } from './skills/settings.js';
 import { validateAgentConfig, safeError, errorTrace, runtimeStatus, isRefusedLateMutation } from './lifecycle.js';
 import { createPlanTool, currentStep } from './tools/plan-tool.js';
 import { createBuiltRegistry } from './body/built-registry.js';
+import { ringOpenings } from './body/openings.js';
+import { Vec3 } from 'vec3';
 import { EXIT, kickText, isFatalKick, connectionMessage, activityLine } from './startup.js';
 
 const EXIT_FOR = {
@@ -660,7 +662,11 @@ export async function startAgent(settings, options = {}) {
             const orders = team ? orderLines() : [];
             const leftView = viewLog.drain();
             const teammates = team ? teamView() : [];
-            const mine = team ? built.areaOf(name, { layers: true }) : null;
+            let mine = team ? built.areaOf(name, { layers: true }) : null;
+            if (mine) {
+                const holes = ringOpenings(mine, (x, y, z) => bot.blockAt?.(new Vec3(x, y, z)));
+                if (holes) mine = { ...mine, ...holes };
+            }
             if (!inventoryHistory.length || Date.now() - inventoryHistory.at(-1).t > 30000)
                 inventoryHistory.push({ t: Date.now(), counts: inventoryCounts() });
             const recent = team ? recentSummary() : null;
