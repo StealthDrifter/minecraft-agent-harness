@@ -179,7 +179,7 @@ export function createCombat(ctx) {
     );
     add(
         'flee',
-        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 36 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true). Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
+        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 42 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true). Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             distance: integer(4, 48),
@@ -221,20 +221,21 @@ export function createCombat(ctx) {
                 wall = a.wall !== false;
             const threats = () => {
                 const t = live(target.id);
-                const hs = hostilesWithin(Math.max(dist, 36) + 8);
+                const hs = hostilesWithin(Math.max(dist, 42) + 8);
                 return t && !hs.includes(t) ? [t, ...hs] : hs;
             };
             const nearest = ts => ts.reduce((m, t) => Math.min(m, t.position.distanceTo(me())), Infinity);
             // Shooters hit from well beyond melee range: being `distance` away from a skeleton is not safe.
             const RANGED = /^(skeleton|stray|bogged|pillager|witch|blaze|ghast|breeze)$/;
-            // Zombies keep chasing a player they have seen out to 35 blocks (their follow range), so
-            // being `distance` away from one only buys a few seconds.
+            // Zombies keep chasing a player they have seen out to their follow range: 35 blocks plus a
+            // random spawn bonus of up to about 11%. In r103 a zombie left 36.5 blocks behind still
+            // caught up with an agent standing still, so being `distance` away only buys a few seconds.
             const TRACKERS = /^(zombie|husk|drowned|zombie_villager)$/;
             const need = t =>
                 RANGED.test(t.name ?? '')
                     ? Math.max(dist, 24)
                     : TRACKERS.test(t.name ?? '')
-                      ? Math.max(dist, 36)
+                      ? Math.max(dist, 42)
                       : dist;
             const clearOf = ts => ts.every(t => t.position.distanceTo(me()) >= need(t));
             const before = target.position.distanceTo(me());
