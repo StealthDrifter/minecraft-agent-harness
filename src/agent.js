@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { initBot, isHostile } from './body/bot.js';
-import { RANGED, WEAPON, breakOffHealth, reflexChoice } from './body/reflex.js';
+import { RANGED, WEAPON, breakOffHealth, fleeOutcome, reflexChoice } from './body/reflex.js';
 import * as skills from './skills/skills.js';
 import * as survival from './skills/survival.js';
 import * as perception from './skills/perception.js';
@@ -711,6 +711,9 @@ export async function startAgent(settings, options = {}) {
         // thought it through. Any action you choose takes over at once.
         // Off with "selfDefense": false.
         let reflexBusy = false;
+        // Long enough to sprint past the distance flee aims for (42 blocks from a zombie) through
+        // trees; any action the model asks for takes over at once.
+        const REFLEX_FLEE_S = 20;
         defendReflex = (id, by, ranged = false) => {
             if (reflexBusy) return;
             reflexBusy = true;
@@ -759,7 +762,7 @@ export async function startAgent(settings, options = {}) {
                         return;
                     }
                     if (choice === 'flee') {
-                        const out = await flee.execute('reflex', { id, seconds: 12 }, stop.signal);
+                        const out = await flee.execute('reflex', { id, seconds: REFLEX_FLEE_S }, stop.signal);
                         const r = out?.details?.result ?? out?.details ?? {};
                         record('reflex', { by, id, choice, hostilesNear, armed, result: r });
                         if (r.error || r.cancelled) return;
@@ -801,7 +804,7 @@ export async function startAgent(settings, options = {}) {
                         runner?.enqueue(
                             {
                                 kind: 'reflex',
-                                text: `Your reflexes made you run from ${by} ${id} (${hostilesNear} hostile${hostilesNear === 1 ? '' : 's'} near, health ${Math.round(bot.health)}/20${armed ? '' : ', no weapon'}).`,
+                                text: `Your reflexes made you run from ${by} ${id} (${hostilesNear} hostile${hostilesNear === 1 ? '' : 's'} near, health ${Math.round(bot.health)}/20${armed ? '' : ', no weapon'})${fleeOutcome(r)}.`,
                             },
                             { key: 'reflex', urgent: false },
                         );
@@ -815,13 +818,14 @@ export async function startAgent(settings, options = {}) {
                         const yieldRun = () => away.abort(new Error('reflex yielded'));
                         bot.once('pi_action_requested', yieldRun);
                         const run = await flee
-                            .execute('reflex', { id, seconds: 12 }, away.signal)
+                            .execute('reflex', { id, seconds: REFLEX_FLEE_S }, away.signal)
                             .finally(() => bot.off('pi_action_requested', yieldRun));
-                        record('reflex', { by, id, choice: 'broke_off', result: run?.details?.result ?? {} });
+                        const ran = run?.details?.result ?? {};
+                        record('reflex', { by, id, choice: 'broke_off', result: ran });
                         runner?.enqueue(
                             {
                                 kind: 'reflex',
-                                text: `Your reflexes swung back at ${by} ${id}, then ran when your health fell to ${Math.round(bot.health)}/20.`,
+                                text: `Your reflexes swung back at ${by} ${id}, then ran when your health fell to ${Math.round(bot.health)}/20${fleeOutcome(ran)}.`,
                             },
                             { key: 'reflex', urgent: false },
                         );

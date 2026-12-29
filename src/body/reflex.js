@@ -15,3 +15,9 @@ export function reflexChoice({ health, hostilesNear, armed, ranged = false }) {
 
 // Health at which a reflex fight already under way breaks off and runs.
 export const breakOffHealth = armed => (armed ? 6 : 10);
+
+// Where a reflex run left the agent, as flee measured it, for the note the model reads afterwards.
+export const fleeOutcome = r =>
+    Number.isFinite(r?.distanceNow)
+        ? `; after the run you were ${Math.round(r.distanceNow)} blocks from it${r.safe === false ? ', short of the distance flee aims for' : ''}`
+        : '';
