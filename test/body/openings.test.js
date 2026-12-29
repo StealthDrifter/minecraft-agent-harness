@@ -39,3 +39,12 @@ test('a layer that is mostly empty (a half-built wall, open ground) is not repor
 test('lines and towers are not houses', () => {
     assert.equal(ringOpenings({ from: { x: 0, y: 64, z: 0 }, to: { x: 9, y: 64, z: 1 } }, hut()), null);
 });
+
+test('a stray block outside the walls does not move the walls onto open ground', () => {
+    const base = hut({ holes: ['4,65,3'] });
+    const withStray = (x, y, z) =>
+        x === -1 && y === 64 && z === 2 ? { name: 'oak_planks', boundingBox: 'block' } : base(x, y, z);
+    const r = ringOpenings({ from: { x: -1, y: 64, z: 0 }, to: { x: 4, y: 66, z: 4 } }, withStray);
+    assert.equal(r.openingsInOuterWalls, 1);
+    assert.deepEqual(r.openings, [{ x: 4, y: 65, z: 3 }]);
+});
