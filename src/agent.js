@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { initBot, isHostile } from './body/bot.js';
-import { RANGED, WEAPON, breakOffHealth, fleeOutcome, reflexChoice } from './body/reflex.js';
+import { RANGED, WEAPON, bestWeapon, breakOffHealth, fleeOutcome, reflexChoice } from './body/reflex.js';
 import * as skills from './skills/skills.js';
 import * as survival from './skills/survival.js';
 import * as perception from './skills/perception.js';
@@ -735,6 +735,11 @@ export async function startAgent(settings, options = {}) {
                 ).length;
                 const armed = (bot.inventory?.items?.() ?? []).some(i => WEAPON.test(i.name));
                 const choice = flee ? reflexChoice({ health: bot.health, hostilesNear, armed, ranged }) : 'fight';
+                // The choice to stand and fight counted the weapon in the inventory; put it in hand.
+                const drawWeapon = async () => {
+                    const w = bestWeapon(bot.inventory?.items?.() ?? []);
+                    if (w && bot.heldItem?.name !== w.name) await bot.equip?.(w, 'hand').catch(() => {});
+                };
                 let brokeOff = false;
                 const onHealth = () => {
                     if (bot.health <= breakOffHealth(armed) && !brokeOff) {
@@ -785,6 +790,7 @@ export async function startAgent(settings, options = {}) {
                                     )
                                     .sort((p, q) => p.position.distanceTo(pos) - q.position.distanceTo(pos))[0] ?? null;
                             if (foe) {
+                                await drawWeapon();
                                 const out = await attack.execute(
                                     'reflex',
                                     { id: foe.id, chase: false, seconds: 6, stop_at_health: 0 },
@@ -813,6 +819,7 @@ export async function startAgent(settings, options = {}) {
                         return;
                     }
                     bot.on('health', onHealth);
+                    await drawWeapon();
                     const out = await attack.execute('reflex', { id, chase: false, seconds: 10 }, stop.signal);
                     bot.off('health', onHealth);
                     if (brokeOff && flee && bot.health > 0) {

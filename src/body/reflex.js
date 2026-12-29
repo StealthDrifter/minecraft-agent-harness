@@ -21,3 +21,13 @@ export const fleeOutcome = r =>
     Number.isFinite(r?.distanceNow)
         ? `; after the run you were ${Math.round(r.distanceNow)} blocks from it${r.safe === false ? ', short of the distance flee aims for' : ''}`
         : '';
+
+// The weapon a player pulls out when a fight starts: the best sword, else the best axe.
+const MATERIAL = ['wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite'];
+export function bestWeapon(items = []) {
+    const rank = i => {
+        const m = /^(\w+?)_(sword|axe)$/.exec(i?.name ?? '');
+        return m ? (m[2] === 'sword' ? 10 : 0) + MATERIAL.indexOf(m[1]) + 1 : -1;
+    };
+    return items.filter(i => rank(i) > 0).sort((a, b) => rank(b) - rank(a))[0] ?? null;
+}
