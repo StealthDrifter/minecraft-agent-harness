@@ -814,8 +814,9 @@ export async function startAgent(settings, options = {}) {
                         },
                         { key: 'reflex', urgent: false },
                     );
-                } catch {
-                    // Yielded to the agent's own action, or the fight ended early; nothing to report.
+                } catch (error) {
+                    // Yielded to the agent's own action, or the fight ended early; nothing to tell the agent.
+                    record('reflex_ended', { by, id, choice, why: String(error?.message ?? error).slice(0, 160) });
                 } finally {
                     bot.off('pi_action_requested', yieldTo);
                     bot.off('health', onHealth);
