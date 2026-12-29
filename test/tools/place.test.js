@@ -176,6 +176,13 @@ test('occupied: same block is success (already present); other block fails occup
     assert.match(bad.details.facts.next, /another cell/);
     assert.deepEqual(w.dug, []);
 });
+test('a door into a wall names both cells in the way, so one round of breaking is enough', async () => {
+    const w = makeWorld([...floor, [2, -60, 0, 'oak_planks'], [2, -59, 0, 'oak_planks']]);
+    const r = await w.run('place', { x: 2, y: -60, z: 0, block: 'oak_door' });
+    assert.equal(failureCode(r), 'occupied_target');
+    assert.match(r.details.error, /two blocks tall and 2,-59,0 above holds oak_planks/);
+    assert.match(r.details.facts.next, /break_block\(2,-60,0\) and break_block\(2,-59,0\)/);
+});
 test('natural terrain in the target cell is mined out first, then placed', async () => {
     const w = makeWorld([...floor, [1, -60, 0, 'dirt']]);
     const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'oak_planks' });

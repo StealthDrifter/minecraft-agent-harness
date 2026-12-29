@@ -645,7 +645,15 @@ export function createGathering(ctx) {
         coords,
         async (a, ctx) => {
             const active = ctx.bot;
-            const short = toolShortfall(active, [at(active, a.x, a.y, a.z)?.name].filter(Boolean));
+            const before = at(active, a.x, a.y, a.z);
+            // Already empty: what the caller wanted (a clear cell) is true, so say so rather than fail.
+            if (before && ['air', 'cave_air', 'void_air'].includes(before.name))
+                return {
+                    broken: false,
+                    alreadyEmpty: true,
+                    note: `${a.x},${a.y},${a.z} is already air; nothing to break.`,
+                };
+            const short = toolShortfall(active, [before?.name].filter(Boolean));
             if (short) throw failWith('missing_item', `Not broken: ${short}`);
             try {
                 const target = at(active, a.x, a.y, a.z);

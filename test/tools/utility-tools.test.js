@@ -357,6 +357,14 @@ test('deposit/withdraw count from the chest when inventory updates lag until the
     assert.equal(w.counts.oak_planks, 16);
 });
 
+test('break_block on a cell that is already air says so instead of failing', async () => {
+    const w = makeWorld([], {});
+    const r = await w.run('break_block', { x: 1, y: -60, z: 0 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details));
+    assert.equal(r.details.result.alreadyEmpty, true);
+    assert.match(r.details.result.note, /already air/);
+});
+
 test('drop_item tosses, backs away, and reports items that come back', async () => {
     const w = makeWorld([], { stick: 5 });
     const r = await w.run('drop_item', { item: 'stick', count: 5 });

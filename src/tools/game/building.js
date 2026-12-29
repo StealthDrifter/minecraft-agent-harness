@@ -139,11 +139,16 @@ export function createBuilding(ctx) {
                 placeFailures.delete(k);
                 return { placed: cell, alreadyPresent: true, movement };
             }
+            // A door fills two cells; name both that are in the way so one fix is enough.
+            const upper = /_door$/.test(a.block) ? at(active, a.x, a.y + 1, a.z) : null;
+            const upperBlocked = upper && !replaceable.includes(upper.name);
             throw fail(
                 'occupied_target',
-                `Target is occupied by ${target.name}.`,
-                `choose another cell, or break_block(${a.x},${a.y},${a.z}) only if it is your own block`,
-                { observed: target.name },
+                `Target is occupied by ${target.name}.${upperBlocked ? ` ${a.block} is two blocks tall and ${a.x},${a.y + 1},${a.z} above holds ${upper.name} too.` : ''}`,
+                upperBlocked
+                    ? `break_block(${a.x},${a.y},${a.z}) and break_block(${a.x},${a.y + 1},${a.z}) if they are your own blocks, then place the door; or choose another spot`
+                    : `choose another cell, or break_block(${a.x},${a.y},${a.z}) only if it is your own block`,
+                { observed: target.name, ...(upperBlocked ? { above: upper.name } : {}) },
             );
         }
         // Natural leaves between you and a support face are broken, as a player would, rather than
