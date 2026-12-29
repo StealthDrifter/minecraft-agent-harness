@@ -3,6 +3,7 @@ import { createViewLog } from './body/viewlog.js';
 import { installRespawn } from './body/respawn.js';
 import { once } from 'node:events';
 import { installOxygenIsolation } from './body/oxygen.js';
+import { installWallGap } from './body/wall-gap.js';
 import { installDamageTypes, causeLabel, formatHitAlert } from './body/hurt-cause.js';
 import { installDifficulty, currentDifficulty } from './body/difficulty.js';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -103,6 +104,7 @@ export async function startAgent(settings, options = {}) {
     bot.pi_no_flight = options.allowFlight !== true;
     const pacer = paceBot(bot, { tickRate, emit: (e, f) => record(e, f) });
     installOxygenIsolation(bot);
+    installWallGap(bot);
     installDamageTypes(bot);
     installDifficulty(bot);
     {
