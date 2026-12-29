@@ -171,13 +171,23 @@ export function createGathering(ctx) {
                         !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now);
                     // Fell one tree at a time, as a player does: after a log, take the lowest remaining log of
                     // the same tree before walking to another, so trunks are not left hanging in the air.
+                    // Not the column under your own feet while anything else will do: mining that drops you
+                    // down a shaft you then have to pillar out of with what you mined. Taking the blocks
+                    // beside and ahead of you digs a slope you can walk back up, as a player does.
+                    const feet = active.entity.position;
+                    const underMe = b =>
+                        b.position.x === Math.floor(feet.x) &&
+                        b.position.z === Math.floor(feet.z) &&
+                        b.position.y < Math.floor(feet.y + 0.01);
+                    const pick = list => list.find(b => usable(b) && !underMe(b));
+                    const visible = () =>
+                        requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64);
                     let target = sameTree(active, minedAt.at(-1), types).find(usable);
-                    target ??= requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64).find(
-                        usable,
-                    );
+                    target ??= pick(visible());
                     // Nothing in sight: try blocks hidden close by (stone under the dirt, ore behind a wall);
                     // the pathfinder digs through natural terrain to get a view of them.
-                    if (!target) target = hiddenNearby(active, types).find(usable);
+                    if (!target) target = pick(hiddenNearby(active, types));
+                    if (!target) target = visible().find(usable) ?? hiddenNearby(active, types).find(usable);
                     if (!target) break;
                     const blockStop = new AbortController();
                     const forward = () => blockStop.abort(signal.reason);
@@ -204,6 +214,9 @@ export function createGathering(ctx) {
                         minedAt.push(target.position.clone());
                         mined++;
                         misses = 0;
+                        // Pick the drop up on the way, as a player does, rather than leaving it all for the
+                        // final sweep (which has seconds for what took minutes to mine).
+                        if (!signal?.aborted) await collectNear(active, target.position, goals, signal, Movements);
                         continue;
                     }
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -291,8 +304,21 @@ export function createGathering(ctx) {
             const left = (deadline ?? Date.now() + 120000) - Date.now();
             if (startedOutside && nowY < startY - 3 && !signal?.aborted && left > 20000 && ctx.toSurface) {
                 try {
+                    await settleInventory(active);
+                    const beforeClimb = counts();
                     const up = await ctx.toSurface(active, signal, Math.min(45000, left - 12000));
-                    if (up && !up.alreadyAtSurface) climbedBack = { from: up.from, to: up.position };
+                    if (up && !up.alreadyAtSurface) {
+                        climbedBack = { from: up.from, to: up.position };
+                        await settleInventory(active);
+                        const nowHave = counts();
+                        // Climbing out of a shaft stacks blocks under you; say what it took from what you mined.
+                        const used = Object.fromEntries(
+                            Object.keys(beforeClimb)
+                                .map(n => [n, (beforeClimb[n] ?? 0) - (nowHave[n] ?? 0)])
+                                .filter(([, d]) => d > 0),
+                        );
+                        if (Object.keys(used).length) climbedBack.blocksUsedToClimb = used;
+                    }
                 } catch (error) {
                     if (signal?.aborted) throw signal.reason ?? error;
                 }
@@ -553,6 +579,33 @@ export function createGathering(ctx) {
         }
         await pickupDrops(active, pos, goals, signal);
         return true;
+    }
+    // The item a just-mined block dropped, if it lies within a couple of blocks: walk onto it (2 s at most).
+    async function collectNear(active, at, goals, signal, Movements) {
+        await new Promise(r => setTimeout(r, 250));
+        const me = active.entity.position;
+        const drop = Object.values(active.entities ?? {})
+            .filter(
+                e =>
+                    e.name === 'item' &&
+                    e.position &&
+                    e.position.distanceTo(at) < 2.5 &&
+                    e.position.distanceTo(me) > 1.2 &&
+                    Math.abs(e.position.y - me.y) <= 2,
+            )
+            .sort((p, q) => p.position.distanceTo(me) - q.position.distanceTo(me))[0];
+        if (!drop || signal?.aborted) return;
+        const d = drop.position;
+        try {
+            // A drop often lies in the one-block-high gap the mining left; the pathfinder may dig natural
+            // blocks (never anyone's build) to step down to it.
+            if (Movements) active.pathfinder.setMovements(guardBuiltBlocks(active, new Movements(active)));
+            await withDeadline(
+                active,
+                active.pathfinder.goto(new goals.GoalBlock(Math.floor(d.x), Math.floor(d.y), Math.floor(d.z))),
+                4000,
+            );
+        } catch {}
     }
     async function sweepDrops(active, positions, goals, signal, { ms = 10000, max = 12 } = {}) {
         if (!positions.length) return;

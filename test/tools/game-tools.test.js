@@ -575,6 +575,37 @@ test('gather fells one tree at a time: the rest of the trunk before the next tre
     assert.deepEqual(dug, ['3,64,0', '3,65,0', '3,66,0', '2,64,4']);
 });
 
+test('gather takes the stone beside you before the stone under your feet, so it does not dig a shaft', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    const pick = { name: 'wooden_pickaxe', count: 1 };
+    let held = [pick];
+    const dug = [];
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => held;
+    const stone = (x, y, z) => ({ name: 'stone', position: new Vec3(x, y, z), diggable: true, canHarvest: () => true });
+    const key = p => `${p.x},${p.y},${p.z}`;
+    // Standing on stone at 0,63,0; more stone beside you at 1,64,0 and 1,63,0.
+    const live = new Map([stone(0, 63, 0), stone(1, 64, 0), stone(1, 63, 0)].map(l => [key(l.position), l]));
+    b.blockAt = p => live.get(key(p)) ?? { name: 'air', position: p };
+    b.entity.position = new Vec3(0.5, 64, 0.5);
+    b.pathfinder.goto = async () => {};
+    b.dig = async block => {
+        dug.push(key(block.position));
+        live.delete(key(block.position));
+        held = [pick, { name: 'cobblestone', count: dug.length }];
+    };
+    const order = ['0,63,0', '1,64,0', '1,63,0'];
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => order.map(k => live.get(k)).filter(Boolean) },
+        perception: { isBlockVisible: () => true },
+    });
+    const output = await run('gather', { block: 'stone', count: 3 });
+    assert.equal(output.details.result.mined, 3, JSON.stringify(output.details).slice(0, 300));
+    assert.deepEqual(dug, ['1,64,0', '1,63,0', '0,63,0'], 'the block underfoot comes last, when nothing else is left');
+});
+
 test('gather with nothing around reports not_found and the nearest far block', async () => {
     const b = bot();
     b.entity.position = new Vec3(0, 64, 0);
