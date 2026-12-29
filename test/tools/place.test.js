@@ -353,7 +353,12 @@ test('place_line is a batch of place calls: skips present cells, stops at first 
         { x: 0, y: -60, z: 0 },
         { x: 2, y: -60, z: 0 },
     ]);
-    assert.deepEqual(r.details.result.skipped, [{ x: 1, y: -60, z: 0 }]);
+    assert.deepEqual(r.details.result.alreadyThere, [{ x: 1, y: -60, z: 0 }]);
+    assert.equal(r.details.result.note, undefined);
+    const again = await w.run('place_line', { block: 'oak_planks', x: 0, y: -60, z: 0, axis: 'x', count: 3 });
+    assert.equal(again.details.result.placedCount, 0);
+    assert.equal(again.details.result.alreadyThere.length, 3);
+    assert.match(again.details.result.note, /All 3 cells already hold oak_planks; this line is already built/);
     const f = await w.run('place_line', { block: 'oak_planks', x: 3, y: -56, z: 0, axis: 'x', count: 2 });
     assert.equal(failureCode(f), 'no_support');
     assert.ok(f.details.facts.firstFailure.next);

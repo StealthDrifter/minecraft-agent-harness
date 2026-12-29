@@ -490,14 +490,14 @@ export function createBuilding(ctx) {
     );
     add(
         'place_line',
-        'Batch of place calls: up to 64 identical blocks in a straight line from (x,y,z) stepping +1 along axis (negative count steps -1). Each cell is one place() (same movement and scaffolding rules); cells already holding this block are skipped; a cell that fails is skipped and the line continues (stops after 6 failures in a row). Failures are listed with reason and next step.',
+        'Batch of place calls: up to 64 identical blocks in a straight line from (x,y,z) stepping +1 along axis (negative count steps -1). Each cell is one place() (same movement and scaffolding rules); cells already holding this block are left as they are and listed under alreadyThere; a cell that fails is skipped and the line continues (stops after 6 failures in a row). Failures are listed with reason and next step.',
         { block: name, ...coords, axis: choice(['x', 'y', 'z']), count: integer(-64, 64) },
         async (a, { bot: active, signal, deadline }) => {
             const n = Math.abs(a.count),
                 step = Math.sign(a.count) || 1;
             if (!n) throw withFailureCode(new Error('count must be non-zero.'), 'validation');
             const placed = [],
-                skipped = [],
+                alreadyThere = [],
                 moves = {},
                 failures = [];
             let failure = null,
@@ -514,7 +514,7 @@ export function createBuilding(ctx) {
                 const pos = { x: a.x, y: a.y, z: a.z, [a.axis]: a[a.axis] + i * step };
                 try {
                     const r = await placeBlock(active, { block: a.block, ...pos }, signal);
-                    if (r.alreadyPresent) skipped.push(pos);
+                    if (r.alreadyPresent) alreadyThere.push(pos);
                     else placed.push(pos);
                     moves[r.movement.mode] = (moves[r.movement.mode] ?? 0) + 1;
                 } catch (error) {
@@ -544,12 +544,15 @@ export function createBuilding(ctx) {
             const summary = {
                 placed,
                 placedCount: placed.length,
-                skipped,
+                alreadyThere,
                 requested: n,
                 movements: moves,
                 failedCount: failures.length,
                 ...(failures.length ? { failures: failures.slice(0, 10).map(brief), firstFailure: failure } : {}),
-                notAttempted: n - placed.length - skipped.length - failures.length,
+                notAttempted: n - placed.length - alreadyThere.length - failures.length,
+                ...(alreadyThere.length === n
+                    ? { note: `All ${n} cells already hold ${a.block}; this line is already built.` }
+                    : {}),
                 ...(stoppedEarly ? { stoppedEarly, next: 'call place_line again for the remaining cells' } : {}),
             };
             if (!placed.length && failure)
