@@ -46,6 +46,15 @@ test('movement tools are not cut short by a hit; other body actions are', () => 
     assert.equal(interruptsOnHit('gather', false), false);
     assert.equal(interruptsOnHit(null, true), false);
 });
+test('walking on stops when the hits keep coming or health is low; escaping never does', () => {
+    for (const t of ['go_to', 'move']) {
+        assert.equal(interruptsOnHit(t, true, { hitsRecently: 1, health: 18 }), false);
+        assert.equal(interruptsOnHit(t, true, { hitsRecently: 2, health: 18 }), true);
+        assert.equal(interruptsOnHit(t, true, { hitsRecently: 1, health: 11 }), true);
+    }
+    for (const t of ['flee', 'return_to_surface'])
+        assert.equal(interruptsOnHit(t, true, { hitsRecently: 5, health: 3 }), false);
+});
 
 test('a hit during move is reported in the completed result and the listener is removed', async () => {
     const b = bot();

@@ -11,9 +11,15 @@ export const doorOpen = b => {
 
 export const KEEP_MOVING_TOOLS = new Set(['go_to', 'move', 'flee', 'return_to_surface']);
 
-export function interruptsOnHit(active, hasSource) {
+// Walking on (go_to, move) while being hit over and over carries the agent through the mob: a second
+// hit within a few seconds, or any hit once health is low, stops it so the agent (or its reflex) can
+// react. flee and return_to_surface always keep going; that is their job.
+const ESCAPE_TOOLS = new Set(['flee', 'return_to_surface']);
+export function interruptsOnHit(active, hasSource, { hitsRecently = 1, health = 20 } = {}) {
     const act = String(active ?? '');
-    return Boolean(hasSource && act && act !== 'attack' && !KEEP_MOVING_TOOLS.has(act));
+    if (!hasSource || !act || act === 'attack' || ESCAPE_TOOLS.has(act)) return false;
+    if (KEEP_MOVING_TOOLS.has(act)) return hitsRecently >= 2 || health <= 12;
+    return true;
 }
 
 export function tossLandDistance(pitch, dy = 0) {

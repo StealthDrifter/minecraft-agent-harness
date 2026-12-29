@@ -437,6 +437,7 @@ export async function startAgent(settings, options = {}) {
             const cause = bot.pi_lastDamageType ?? null;
             bot.pi_lastDamageType = null;
             const ev = {
+                t: Date.now(),
                 cause,
                 by: source ? (source.username ?? source.displayName ?? source.name ?? 'unknown') : causeLabel(cause),
                 id: source?.id ?? null,
@@ -483,7 +484,12 @@ export async function startAgent(settings, options = {}) {
                     if (ev.kind === 'hostile') (bot.pi_attackAlsoHitBy ??= new Set()).add(who.replace(/, at .*$/, ')'));
                     else bot.pi_attackStop = `hit_by_other: ${who}`;
                 }
-            } else if (interruptsOnHit(act, Boolean(source)))
+            } else if (
+                interruptsOnHit(act, Boolean(source), {
+                    hitsRecently: hurtLog.filter(h => h.id != null && Date.now() - h.t < 4000).length,
+                    health: bot.health,
+                })
+            )
                 actionRunner.interrupt(`Interrupted: you were hit by ${who}`);
             const shooter = RANGED.test(source?.name ?? '');
             if (
