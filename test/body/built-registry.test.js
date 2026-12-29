@@ -62,3 +62,17 @@ test('scattered pillar blocks do not read as one big building', () => {
     assert.equal(area.scatteredElsewhere, 6);
     assert.ok(area.size.x <= 2 && area.size.z <= 2, JSON.stringify(area));
 });
+test('your own area counts blocks per layer, so a short wall layer shows', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'built-')), 'placed-blocks.jsonl');
+    const ada = createBuiltRegistry(file, { agent: 'Ada' });
+    // A 3x3 ring at y=68, only two blocks at y=69, and a full 3x3 roof at y=70.
+    for (let x = 0; x <= 2; x++)
+        for (let z = 0; z <= 2; z++) {
+            if (x !== 1 || z !== 1) ada.add({ x, y: 68, z }, 'oak_planks');
+            ada.add({ x, y: 70, z }, 'oak_planks');
+        }
+    ada.add({ x: 0, y: 69, z: 0 }, 'oak_planks');
+    ada.add({ x: 2, y: 69, z: 2 }, 'oak_planks');
+    assert.deepEqual(ada.areaOf('Ada', { layers: true }).blocksPerLayer, { y68: 8, y69: 2, y70: 9 });
+    assert.equal(ada.areaOf('Ada').blocksPerLayer, undefined);
+});

@@ -644,7 +644,7 @@ export async function startAgent(settings, options = {}) {
             const orders = team ? orderLines() : [];
             const leftView = viewLog.drain();
             const teammates = team ? teamView() : [];
-            const mine = team ? built.areaOf(name) : null;
+            const mine = team ? built.areaOf(name, { layers: true }) : null;
             if (!inventoryHistory.length || Date.now() - inventoryHistory.at(-1).t > 30000)
                 inventoryHistory.push({ t: Date.now(), counts: inventoryCounts() });
             const recent = team ? recentSummary() : null;

@@ -69,7 +69,7 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
         // Where one builder's blocks are: the extent of their largest connected group (blocks within 2 of
         // each other), with the count of blocks elsewhere. Scaffold and pillar blocks dropped while walking
         // or gathering would otherwise stretch the extent into what reads as a huge building.
-        areaOf(who) {
+        areaOf(who, { layers = false } = {}) {
             refresh();
             const pts = [];
             for (const [at, by] of placed) if (by === who) pts.push(at.split(',').map(Number));
@@ -99,6 +99,17 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
                 to: { x: x[1], y: y[1], z: z[1] },
                 size: { x: x[1] - x[0] + 1, y: y[1] - y[0] + 1, z: z[1] - z[0] + 1 },
                 ...(m.length < pts.length ? { inThatArea: m.length, scatteredElsewhere: pts.length - m.length } : {}),
+                // How many of those blocks sit at each height, so a builder can see a layer that is short.
+                ...(layers && y[1] - y[0] < 16
+                    ? {
+                          blocksPerLayer: Object.fromEntries(
+                              Array.from({ length: y[1] - y[0] + 1 }, (_, i) => [
+                                  `y${y[0] + i}`,
+                                  m.filter(p => p[1] === y[0] + i).length,
+                              ]),
+                          ),
+                      }
+                    : {}),
             };
         },
     };
