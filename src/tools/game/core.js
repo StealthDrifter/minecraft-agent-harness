@@ -2,6 +2,9 @@ import { abortError, failureCode, failureFacts, withFailureCode } from './failur
 import { CHEST_MS, CRAFT_MS, GATHER_MS, PLACE_LINE_MS, PLACE_MS, SMELT_MS, requireFunction } from './runtime.js';
 import { integer, object, result, validate } from './schema.js';
 
+// The agent's own fight-or-flight choices, which take over from a running reflex at once.
+const REFLEX_OVERRIDES = new Set(['flee', 'attack', 'eat', 'equip', 'go_to', 'move', 'return_to_surface', 'stop']);
+
 export function createCore(ctx) {
     const { bot, goToHint, perception, runner, skills, tools } = ctx;
     const leaveBed = async active => {
@@ -33,8 +36,11 @@ export function createCore(ctx) {
                     validate(parameters, args);
                     code = 'unknown';
                     if (signal?.aborted) throw abortError('Tool cancelled');
+                    let reflexWait = 0;
                     const invoke = async context => {
                         if (body) context.bot.output = '';
+                        if (reflexWait > 250)
+                            context.bot.output += `Waited ${Math.round(reflexWait / 1000)} s for your reflexes to get clear of an attacker first.\n`;
                         let leftBed = false;
                         if (body && toolName !== 'sleep' && toolName !== 'wake' && bot.isSleeping) {
                             await leaveBed(bot);
@@ -59,7 +65,19 @@ export function createCore(ctx) {
                               }
                             : value;
                     };
-                    // Lets a running reflex (self-defense) give way to the agent's own choice of action.
+                    // A running reflex (self-defense) gives way at once to the agent's own fight-or-flight
+                    // choice. Ordinary work (gathering, building, crafting) waits until the reflex has got
+                    // clear: starting it mid-chase walks the agent back into the mob that is hitting it.
+                    if (body && _id !== 'reflex' && bot.pi_reflex && !REFLEX_OVERRIDES.has(toolName)) {
+                        const started = Date.now();
+                        await Promise.race([
+                            bot.pi_reflex.done,
+                            new Promise(r => setTimeout(r, 15000)),
+                            new Promise(r => signal?.addEventListener?.('abort', r, { once: true })),
+                        ]);
+                        if (signal?.aborted) throw abortError('Tool cancelled');
+                        reflexWait = Date.now() - started;
+                    }
                     if (body && _id !== 'reflex') bot.emit?.('pi_action_requested', toolName);
                     const hits = [];
                     const onHit = ev => hits.push(ev);

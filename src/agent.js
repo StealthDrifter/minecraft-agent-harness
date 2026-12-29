@@ -693,6 +693,10 @@ export async function startAgent(settings, options = {}) {
             if (reflexBusy) return;
             reflexBusy = true;
             setTimeout(async () => {
+                // Work actions the model asks for meanwhile wait on this (see core.js), so the agent is not
+                // walked back into the mob mid-escape.
+                let reflexDone;
+                bot.pi_reflex = { done: new Promise(r => (reflexDone = r)) };
                 const attack = gameTools.find(t => t.name === 'attack');
                 const stop = new AbortController();
                 const yieldTo = () => stop.abort(new Error('reflex yielded'));
@@ -712,7 +716,18 @@ export async function startAgent(settings, options = {}) {
                     }
                 };
                 try {
-                    if (!attack || actionRunner.status.active || !(bot.health > 0) || !bot.entities?.[id]) return;
+                    if (!attack || actionRunner.status.active || !(bot.health > 0) || !bot.entities?.[id]) {
+                        record('reflex_skipped', {
+                            by,
+                            id,
+                            why: actionRunner.status.active
+                                ? `action ${actionRunner.status.active} running`
+                                : !bot.entities?.[id]
+                                  ? 'attacker gone'
+                                  : 'no attack tool or dead',
+                        });
+                        return;
+                    }
                     if (choice === 'flee') {
                         const out = await flee.execute('reflex', { id, seconds: 12 }, stop.signal);
                         const r = out?.details?.result ?? out?.details ?? {};
@@ -799,6 +814,8 @@ export async function startAgent(settings, options = {}) {
                     bot.off('pi_action_requested', yieldTo);
                     bot.off('health', onHealth);
                     reflexBusy = false;
+                    bot.pi_reflex = null;
+                    reflexDone();
                 }
             }, 300);
         };

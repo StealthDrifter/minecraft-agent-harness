@@ -1548,3 +1548,25 @@ test('eat refuses a non-food item at once and lists what you can eat', async () 
     assert.match(r.details.error, /oak_planks is not food\. You can eat: bread\./);
     assert.equal(consumed, 0);
 });
+test('work waits for a running reflex to get clear; fight-or-flight choices do not', async () => {
+    const order = [];
+    const { b, run } = setup({
+        optionalTools: ['select_hotbar'],
+        skills: {
+            selectHotbar: async () => order.push('work') && true,
+            equip: async () => order.push('equip') && true,
+        },
+    });
+    let finish;
+    b.pi_reflex = { done: new Promise(r => (finish = r)) };
+    const work = run('select_hotbar', { slot: 1 });
+    await delay(300);
+    assert.deepEqual(order, [], 'work did not start during the reflex');
+    await run('equip', { item: 'stone_sword' });
+    assert.deepEqual(order, ['equip'], 'equip took over at once');
+    b.pi_reflex = null;
+    finish();
+    const r = await work;
+    assert.deepEqual(order, ['equip', 'work']);
+    assert.match(r.details.log, /Waited \d+ s for your reflexes/);
+});
