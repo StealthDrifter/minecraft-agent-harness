@@ -238,7 +238,12 @@ export async function startAgent(settings, options = {}) {
     const orderLines = () => {
         const now = Date.now();
         while (operatorOrders.length && now - operatorOrders[0].at > ORDER_TTL_MS) operatorOrders.shift();
-        return operatorOrders.map(o => ({ from: o.from, order: o.text, secondsAgo: Math.round((now - o.at) / 1000) }));
+        return operatorOrders.map(o => ({
+            from: o.from,
+            order: o.text,
+            secondsAgo: Math.round((now - o.at) / 1000),
+            ...(o.speakerAt ? { speakerStoodAt: o.speakerAt } : {}),
+        }));
     };
     const pendingMessages = [];
     const notifyMessage = (from, text) => {
@@ -387,8 +392,12 @@ export async function startAgent(settings, options = {}) {
                 if (!command || (!forAll && !named.includes(name.toLowerCase()))) return;
                 const recipient = forAll ? 'all' : name;
                 const sequence = ++commandSeq;
-                record('human_command', { from, recipient, text: command, sequence });
-                operatorOrders.push({ from, text: command.slice(0, 300), at: Date.now() });
+                // Where the speaker stood, when the game is tracking them (in range): "here" and "for me"
+                // mean little to an agent that cannot see the speaker.
+                const pe = bot.players?.[from]?.entity?.position;
+                const speakerAt = pe ? { x: Math.round(pe.x), y: Math.round(pe.y), z: Math.round(pe.z) } : null;
+                record('human_command', { from, recipient, text: command, sequence, speakerAt });
+                operatorOrders.push({ from, text: command.slice(0, 300), at: Date.now(), speakerAt });
                 if (operatorOrders.length > 3) operatorOrders.shift();
                 runner?.enqueue(
                     {
@@ -397,6 +406,7 @@ export async function startAgent(settings, options = {}) {
                         text: command,
                         recipient,
                         sequence,
+                        ...(speakerAt ? { speakerStoodAt: speakerAt } : {}),
                     },
                     { key: `human_command:${sequence}`, urgent: true },
                 );
