@@ -21,7 +21,7 @@ export function createItems(ctx) {
     add('inventory', 'Inspect your own inventory and equipped items.', {}, () => inventory(bot));
     add(
         'interact_block',
-        'Use a visible block within ordinary reach, such as a lever, button or workbench (for doors and gates prefer door / go_through_door, which know whether it is open).',
+        'Right-click a visible block within ordinary reach with whatever you hold: press a lever or button, or use the held item on the block (a hoe on dirt or grass_block tills it into farmland, a bucket on water fills it, bone_meal on a crop). Says if the block changed. For doors and gates prefer door / go_through_door, which know whether it is open.',
         coords,
         call('interact', a => [a.x, a.y, a.z]),
         body,

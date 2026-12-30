@@ -129,8 +129,22 @@ export async function interact(bot, x, y, z) {
     const block = visibleBlock(bot, x, y, z, 4.5);
     if (bot.interrupt_code) return;
     await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
+    const held = bot.heldItem?.name ?? null;
     await bot.activateBlock(block);
-    skills.log(bot, `Interacted with ${block.name} at ${x}, ${y}, ${z}.`);
+    // Say what the click did to the block (a hoe turns grass into farmland), so a use that changed
+    // nothing reads differently from one that worked.
+    let now = bot.blockAt(block.position)?.name;
+    for (let i = 0; i < 5 && now === block.name; i++) {
+        await new Promise(r => setTimeout(r, 100));
+        now = bot.blockAt(block.position)?.name;
+    }
+    const using = held ? ` holding ${held}` : ' with an empty hand';
+    skills.log(
+        bot,
+        now && now !== block.name
+            ? `Used ${block.name} at ${x}, ${y}, ${z}${using}; it is now ${now}.`
+            : `Interacted with ${block.name} at ${x}, ${y}, ${z}${using}.`,
+    );
 }
 
 export function inspect(bot, x, y, z) {
