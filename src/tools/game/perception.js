@@ -1,3 +1,4 @@
+import { areaView, AREA_LIMITS } from './area-view.js';
 import { coords, integer, name, number } from './schema.js';
 
 export function createPerception(ctx) {
@@ -39,6 +40,21 @@ export function createPerception(ctx) {
             };
         },
         body,
+    );
+    add(
+        'view_area',
+        `Top-down slices of the blocks in an area, one grid per height (y), one character per block, with a legend; '.' is air and '?' is out of your line of sight. Shows the shape of a build at a glance: walls, gaps, a doorway, missing roof cells. Default: 13x13 around you, from the layer under your feet up 4 layers. Up to ${AREA_LIMITS.span}x${AREA_LIMITS.span} and ${AREA_LIMITS.layers} layers.`,
+        {
+            x1: integer(-30000000, 30000000),
+            z1: integer(-30000000, 30000000),
+            x2: integer(-30000000, 30000000),
+            z2: integer(-30000000, 30000000),
+            y: integer(-64, 320),
+            layers: integer(1, AREA_LIMITS.layers),
+        },
+        (a, { bot: active }) =>
+            areaView(active, b => (perception.isBlockFaceVisible ?? perception.isBlockVisible)(active, b, 32), a),
+        { required: [] },
     );
     add(
         'inspect_block',

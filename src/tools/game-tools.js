@@ -65,6 +65,7 @@ const TOOL_ORDER = [
     'place_box',
     'shelter',
     'inspect_block',
+    'view_area',
     'door',
     'go_through_door',
     'interact_block',
