@@ -219,8 +219,19 @@ export function createCrafting(ctx) {
                         const ins = v => (v?.delta ?? []).filter(d => d.count < 0);
                         const plain = v => ins(v).reduce((n, d) => n + nameOf(d).split('_').length, 0);
                         const idSum = v => ins(v).reduce((n, d) => n + d.id, 0);
+                        // Before that, the material family most variants share (planks for sticks, not the
+                        // one bamboo recipe): the kind of ingredient you are most likely to come by.
+                        const family = d => nameOf(d).split('_').pop();
+                        const shared = new Map();
+                        for (const v of variants)
+                            for (const f of new Set(ins(v).map(family))) shared.set(f, (shared.get(f) ?? 0) + 1);
+                        const common = v => ins(v).reduce((n, d) => n + (shared.get(family(d)) ?? 0), 0);
                         const r = [...variants].sort(
-                            (p, q) => score(q) - score(p) || plain(p) - plain(q) || idSum(p) - idSum(q),
+                            (p, q) =>
+                                score(q) - score(p) ||
+                                common(q) - common(p) ||
+                                plain(p) - plain(q) ||
+                                idSum(p) - idSum(q),
                         )[0];
                         const used = new Set((r?.delta ?? []).map(d => d.id));
                         // Other variants' materials that stand in for this one (blackstone for cobblestone).

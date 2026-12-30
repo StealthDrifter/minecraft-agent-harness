@@ -447,6 +447,14 @@ test('craft shortfall names the plain material and its stand-ins when you have n
     );
 });
 
+test('craft shortfall for sticks with nothing points at planks, not the lone bamboo recipe', async () => {
+    const w = makeWorld([], {});
+    const r = await w.run('craft', { item: 'stick', count: 4 });
+    assert.equal(failureCode(r), 'missing_item');
+    assert.match(r.content[0].text, /2 planks of one wood type, e\.g\. oak_planks/);
+    assert.doesNotMatch(r.content[0].text, /bamboo \(/);
+});
+
 test('craft boxed in a shaft puts the crafting table above your head and takes it back', async () => {
     const walls = [];
     for (let x = -2; x <= 2; x++)
