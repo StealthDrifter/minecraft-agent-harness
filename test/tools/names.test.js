@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import mcData from 'minecraft-data';
 import { unknownName } from '../../src/tools/game/failures.js';
 import { gatherTypes } from '../../src/tools/game/gathering.js';
+import { placedForms } from '../../src/tools/game/placement.js';
 
 const registry = mcData('1.21.6');
 
@@ -18,8 +19,18 @@ test('gather digs the natural blocks that drop a requested item', () => {
     assert.deepEqual(gatherTypes(registry, 'coal'), ['coal_ore', 'deepslate_coal_ore']);
     assert.deepEqual(gatherTypes(registry, 'cobblestone'), ['cobblestone', 'stone']);
     assert.deepEqual(gatherTypes(registry, 'flint'), ['gravel']);
+    assert.deepEqual(gatherTypes(registry, 'wheat_seeds'), ['fern', 'short_grass', 'tall_grass', 'large_fern']);
+    assert.deepEqual(gatherTypes(registry, 'oak_sapling'), ['oak_sapling', 'oak_leaves']);
+    assert.deepEqual(gatherTypes(registry, 'stick'), ['dead_bush']);
     assert.ok(gatherTypes(registry, 'dirt').includes('grass_block'));
     assert.ok(!gatherTypes(registry, 'dirt').includes('farmland'));
     assert.deepEqual(gatherTypes(registry, 'oak_log'), ['oak_log']);
     assert.deepEqual(gatherTypes(registry, 'bread'), []);
+});
+
+test('placed items count as placed when they show up as their crop or wire block', () => {
+    assert.ok(placedForms(registry, 'wheat_seeds').includes('wheat'));
+    assert.ok(placedForms(registry, 'carrot').includes('carrots'));
+    assert.ok(placedForms(registry, 'redstone').includes('redstone_wire'));
+    assert.deepEqual(placedForms(registry, 'oak_planks'), ['oak_planks']);
 });

@@ -257,16 +257,17 @@ export function createPlacement(ctx) {
         if (done === false) {
             const log = (active.output ?? '').slice(logStart);
             if (/Placement not confirmed: expected |Failed to place \S+ at /.test(log)) {
+                const forms = placedForms(active.registry, a.block);
                 let seen = at(active, a.x, a.y, a.z)?.name ?? 'unloaded';
-                for (let i = 0; i < 15 && seen !== a.block; i++) {
+                for (let i = 0; i < 15 && !forms.includes(seen); i++) {
                     await new Promise(resolve => setTimeout(resolve, 200));
                     seen = at(active, a.x, a.y, a.z)?.name ?? 'unloaded';
                 }
-                if (seen === a.block)
+                if (forms.includes(seen))
                     return {
                         placed: { x: a.x, y: a.y, z: a.z },
                         against: { side: plan.side, block: plan.support, faceDistance: plan.faceDistance },
-                        confirmedLate: true,
+                        ...(seen === a.block ? { confirmedLate: true } : { became: seen }),
                     };
                 throw failWith(
                     'placement_unconfirmed',
@@ -675,4 +676,16 @@ export function createPlacement(ctx) {
         tower,
         walkTo,
     };
+}
+
+// What a placed item shows up as in the world. Most items are their own block; some are not
+// (wheat_seeds grow as wheat, carrot as carrots, redstone as redstone_wire), and those are the
+// blocks that drop the item back when broken.
+export function placedForms(registry, itemName) {
+    if (!registry?.blocksByName || registry.blocksByName[itemName]) return [itemName];
+    const id = registry.itemsByName?.[itemName]?.id;
+    if (id == null) return [itemName];
+    const back = (registry.blocksArray ?? []).filter(b => (b.drops ?? []).includes(id)).map(b => b.name);
+    if (itemName === 'sweet_berries') back.push('sweet_berry_bush');
+    return [itemName, ...back];
 }

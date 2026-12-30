@@ -22,6 +22,7 @@ function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, pla
             shapes: n === 'air' ? [] : [[0, 0, 0, 1, 1, 1]],
             boundingBox: n === 'air' ? 'empty' : 'block',
             transparent: n === 'air' || /glass|leaves/.test(n),
+            canHarvest: () => true,
         };
     };
     const counts = { ...inv };
@@ -92,20 +93,14 @@ function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, pla
             counts[n] = (counts[n] ?? 0) + 1;
         },
         recipesAll: id => Recipe.find(id, null),
-        recipesFor: (id, _m, _n, table) => {
-            const n = registry.items[id].name;
-            if (n === 'crafting_table')
-                return (counts.oak_planks ?? 0) >= 4 ? [{ result: { id, count: 1 }, use: { oak_planks: 4 } }] : [];
-            if (n === 'furnace')
-                return table && (counts.cobblestone ?? 0) >= 8
-                    ? [{ result: { id, count: 1 }, use: { cobblestone: 8 } }]
-                    : [];
-            if (n === 'wooden_pickaxe')
-                return table && (counts.oak_planks ?? 0) >= 3 && (counts.stick ?? 0) >= 2
-                    ? [{ result: { id, count: 1 }, use: { oak_planks: 3, stick: 2 } }]
-                    : [];
-            return [];
-        },
+        recipesFor: (id, _m, _n, table) =>
+            recipesFor(id, table).map(r => ({
+                ...r,
+                delta: [
+                    ...Object.entries(r.use).map(([u, c]) => ({ id: registry.itemsByName[u].id, count: -c })),
+                    { id, count: r.result.count },
+                ],
+            })),
         craft: async (r, _n, table) => {
             for (const [n, c] of Object.entries(r.use)) counts[n] -= c;
             const n = registry.items[r.result.id].name;
@@ -113,6 +108,20 @@ function makeWorld(extra = [], inv = {}, { furnace, chest, staleInv, bounce, pla
             log.push(`CRAFT ${n} table=${Boolean(table)}`);
         },
     };
+    function recipesFor(id, table) {
+        const n = registry.items[id].name;
+        if (n === 'crafting_table')
+            return (counts.oak_planks ?? 0) >= 4 ? [{ result: { id, count: 1 }, use: { oak_planks: 4 } }] : [];
+        if (n === 'furnace')
+            return table && (counts.cobblestone ?? 0) >= 8
+                ? [{ result: { id, count: 1 }, use: { cobblestone: 8 } }]
+                : [];
+        if (n === 'wooden_pickaxe')
+            return table && (counts.oak_planks ?? 0) >= 3 && (counts.stick ?? 0) >= 2
+                ? [{ result: { id, count: 1 }, use: { oak_planks: 3, stick: 2 } }]
+                : [];
+        return [];
+    }
     if (furnace) {
         const f = { input: null, fuel: null, output: null };
         b.openFurnace = async () => ({
@@ -229,6 +238,17 @@ test('craft with no table anywhere crafts one from 4 planks first; keep_table le
     assert.match(r.details.result.steps.join(' '), /crafted a crafting_table from 4 planks/);
     assert.ok(r.details.result.craftingTable.left);
     assert.ok([...w.cells.values()].includes('crafting_table'));
+});
+
+test('craft does not make a table when the planks left after it would not cover the item', async () => {
+    const w = makeWorld([], { oak_planks: 5, stick: 2 });
+    const r = await w.run('craft', { item: 'wooden_pickaxe', count: 1 });
+    assert.equal(r.isError, true, JSON.stringify(r));
+    assert.equal(failureCode(r), 'missing_item');
+    assert.match(r.content[0].text, /Together that is 7 oak_planks, 2 stick; you have 5 oak_planks, 2 stick/);
+    assert.equal(w.counts.oak_planks, 5, 'nothing spent');
+    assert.ok(!w.counts.crafting_table);
+    assert.ok(!w.log.some(l => l.startsWith('PLACE')));
 });
 
 test('craft walks to a table within 24 blocks instead of placing one', async () => {
@@ -363,6 +383,15 @@ test('break_block on a cell that is already air says so instead of failing', asy
     assert.equal(r.isError, undefined, JSON.stringify(r.details));
     assert.equal(r.details.result.alreadyEmpty, true);
     assert.match(r.details.result.note, /already air/);
+});
+
+test('break_block says what the broken block gave you', async () => {
+    const w = makeWorld([[1, -60, 0, 'crafting_table']], {});
+    w.b.tool = { equipForBlock: async () => {} };
+    w.b.modes ??= { isOn: () => false };
+    const r = await w.run('break_block', { x: 1, y: -60, z: 0 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details));
+    assert.deepEqual(r.details.result, { broke: 'crafting_table', pickedUp: { crafting_table: 1 } });
 });
 
 test('drop_item tosses, backs away, and reports items that come back', async () => {

@@ -80,6 +80,40 @@ export function createCrafting(ctx) {
             {},
         );
     }
+    // Whether crafting a table first would leave too little for one craft of the item: the table
+    // and the item often draw on the same planks. Returns null when some variant of the item still
+    // fits after the table, otherwise what the two need together against what you carry.
+    function shortAfterTable(active, itemRecipes, tableRecipe) {
+        const nameOf = id => active.registry.items?.[id]?.name ?? 'item';
+        const carried = id =>
+            active.inventory
+                .items()
+                .filter(i => i.type === id)
+                .reduce((s, i) => s + i.count, 0);
+        const cost = recipe => {
+            const m = new Map();
+            for (const d of recipe?.delta ?? []) if (d.count < 0) m.set(d.id, (m.get(d.id) ?? 0) - d.count);
+            return m;
+        };
+        const list = m => [...m].map(([id, n]) => `${n} ${nameOf(id)}`).join(', ');
+        const table = cost(tableRecipe);
+        let first = null;
+        for (const recipe of itemRecipes) {
+            const own = cost(recipe);
+            const total = new Map(table);
+            for (const [id, n] of own) total.set(id, (total.get(id) ?? 0) + n);
+            if ([...total].every(([id, n]) => carried(id) >= n)) return null;
+            first ??= { own, total };
+        }
+        if (!first) return null;
+        return {
+            tableCost: list(table),
+            recipeCost: list(first.own),
+            total: list(first.total),
+            have: [...first.total.keys()].map(id => `${carried(id)} ${nameOf(id)}`).join(', '),
+            needs: Object.fromEntries([...first.total].map(([id, n]) => [nameOf(id), n])),
+        };
+    }
     async function pickUpBlock(active, cell, blockName, signal) {
         const b = at(active, cell.x, cell.y, cell.z);
         if (b?.name !== blockName) return { recovered: false, at: cell, reason: `now ${b?.name ?? 'unloaded'}` };
@@ -133,6 +167,13 @@ export function createCrafting(ctx) {
                             'missing_support',
                             `${itemName} needs a crafting table: none within 24 blocks, none in your inventory, and not 4 planks of one kind to make one.`,
                             { next: 'gather logs, craft 4 planks, then craft again' },
+                        );
+                    const short = shortAfterTable(active, active.recipesFor(id, null, 1, true), r);
+                    if (short)
+                        throw failWith(
+                            'missing_item',
+                            `${itemName} needs a crafting table: none within 24 blocks and none in your inventory. Making one takes ${short.tableCost}, and what is left would not cover one craft of ${itemName} (${short.recipeCost}). Together that is ${short.total}; you have ${short.have}. Nothing was used up. Get the rest first, then craft again.`,
+                            { needs: short.needs },
                         );
                     await untilAbort(active.craft(r, 1, null), signal);
                     // Wait for the new table to show up in the inventory; placing at once can put
@@ -249,7 +290,14 @@ export function createCrafting(ctx) {
                 active.output += `Crafted ${itemName} (${crafted}/${want}).\n`;
             }
         } catch (error) {
-            await recover();
+            const back = await recover();
+            if (back && !back.recovered && error instanceof Error) {
+                const p = back.at;
+                const still = at(active, p.x, p.y, p.z)?.name === 'crafting_table';
+                error.message += still
+                    ? ` The crafting_table it placed is still at ${p.x},${p.y},${p.z}${back.reason ? ` (${back.reason})` : ''}.`
+                    : ` The crafting_table it placed at ${p.x},${p.y},${p.z} was broken but did not come back to your inventory; look for it on the ground there.`;
+            }
             throw error;
         }
         const tableResult = placedTable ? (keepTable ? { left: placedTable } : await recover()) : null;

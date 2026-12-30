@@ -20,7 +20,21 @@ export function gatherTypes(registry, wanted) {
                           !/^(farmland|dirt_path)$/.test(b.name),
                   )
                   .map(b => b.name);
-    return [...new Set([...own, ...droppers])];
+    const byChance = itemId == null ? [] : chanceDroppers(registry, wanted);
+    return [...new Set([...own, ...droppers, ...byChance])];
+}
+
+// Drops the game hands out only some of the time are missing from the block data (short_grass lists
+// no drops at all), so grass would never count as a source of seeds. These are the natural blocks
+// that drop an item by chance in vanilla, often enough to be worth gathering (not sticks or apples
+// from leaves).
+function chanceDroppers(registry, wanted) {
+    const names = (registry?.blocksArray ?? []).map(b => b.name);
+    if (wanted === 'wheat_seeds') return ['short_grass', 'tall_grass', 'large_fern'].filter(n => names.includes(n));
+    if (wanted === 'sweet_berries') return names.filter(n => n === 'sweet_berry_bush');
+    const sapling = /^(.+)_sapling$/.exec(wanted)?.[1];
+    if (sapling) return names.filter(n => n === `${sapling}_leaves`);
+    return [];
 }
 
 // Message when none of the blocks can drop anything with what you carry (stone without a pickaxe),
@@ -78,7 +92,7 @@ export function createGathering(ctx) {
     } = ctx;
     add(
         'gather',
-        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...), or the item they drop (coal digs coal_ore, flint digs gravel). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
+        'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...), or the item they drop (coal digs coal_ore, flint digs gravel; wheat_seeds digs grass, which drops them only sometimes, so it keeps going until count seeds have come in). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
             ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.',
         { block: name, count, near: object(coords) },
         async (a, { bot: active, signal, deadline }) => {
@@ -160,7 +174,15 @@ export function createGathering(ctx) {
                 }
                 // Stop early enough to collect drops and report before the action deadline cuts the call off.
                 const stopAt = Math.min(started + 100000, (deadline ?? Infinity) - 22000);
-                while (mined < a.count && misses < 5 && Date.now() < stopAt) {
+                // An item that only drops some of the time (seeds from grass): count means items, so keep
+                // mining until that many have come in, within a bound of blocks.
+                const byChance =
+                    !active.registry?.blocksByName?.[a.block] && chanceDroppers(active.registry, a.block).length > 0;
+                const enough = () =>
+                    byChance
+                        ? (counts()[a.block] ?? 0) - (before[a.block] ?? 0) >= a.count || mined >= a.count * 12
+                        : mined >= a.count;
+                while (!enough() && misses < 5 && Date.now() < stopAt) {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const now = Date.now();
                     const usable = b =>
@@ -290,7 +312,9 @@ export function createGathering(ctx) {
                         : `No ${a.block} in the loaded world around you (256 blocks).` +
                               (crafted(active, a.block, types)
                                   ? ` ${a.block} does not occur naturally; it is crafted (craft it).`
-                                  : ' Explore in a new direction with go_to, then gather again.'),
+                                  : alsoCrafted(active, a.block, types)
+                                    ? ` It comes from ${types.join(', ')}, none of which is around; ${a.block} can also be crafted (craft it).`
+                                    : ' Explore in a new direction with go_to, then gather again.'),
                     far ? { nearest: { x: far.position.x, y: far.position.y, z: far.position.z } } : {},
                 );
             }
@@ -332,8 +356,9 @@ export function createGathering(ctx) {
                 ...(gained
                     ? {}
                     : {
-                          dropsMissed:
-                              'Mined blocks but no drops reached your inventory; they may be stuck in leaves, water or out of reach. Look nearby with observe_world or gather again.',
+                          dropsMissed: chanceDroppers(active.registry, a.block).length
+                              ? `None of the ${mined} block(s) mined dropped ${a.block}; ${chanceDroppers(active.registry, a.block).join(' / ')} only drop it some of the time. Gather again to mine more.`
+                              : 'Mined blocks but no drops reached your inventory; they may be stuck in leaves, water or out of reach. Look nearby with observe_world or gather again.',
                       }),
                 inventoryDelta: Object.fromEntries(
                     [...new Set([...Object.keys(before), ...Object.keys(after)])]
@@ -404,6 +429,16 @@ export function createGathering(ctx) {
             if (tool) await active.equip(tool, 'hand');
             await untilAbort(active.dig(b, true), signal);
             dug.push(hit.position.clone());
+        }
+    }
+    // An item that is not a block itself but has a recipe (stick: dead_bush drops it, planks make it).
+    function alsoCrafted(active, wanted, types) {
+        if (active.registry?.blocksByName?.[wanted] || types.includes(wanted)) return false;
+        const id = active.registry?.itemsByName?.[wanted]?.id;
+        try {
+            return id != null && (active.recipesAll?.(id, null, true)?.length ?? 0) > 0;
+        } catch {
+            return false;
         }
     }
     function crafted(active, wanted, types) {
@@ -680,6 +715,12 @@ export function createGathering(ctx) {
                     `Not breaking ${a.x},${a.y},${a.z}: it is the block holding you up, with an open drop of ${fmtDrop(hold)} blocks under it, so you would fall. Stand on solid ground beside it and break it from there, or go down by digging a staircase (break_area one step lower and one block forward each time).`,
                     { drop: fmtDrop(hold) },
                 );
+            const tally = () => {
+                const m = {};
+                for (const i of active.inventory?.items?.() ?? []) m[i.name] = (m[i.name] ?? 0) + i.count;
+                return m;
+            };
+            const had = tally();
             const r = await call('breakAt', b => [b.x, b.y, b.z])(a, ctx);
             if (r !== false) {
                 try {
@@ -697,6 +738,23 @@ export function createGathering(ctx) {
                     );
                 } catch (error) {
                     if (ctx.signal?.aborted || error?.name === 'AbortError') throw error;
+                }
+                // Say what the block gave, so a wrong guess about drops (grass_block for seeds) shows
+                // up in the result instead of only in the inventory later.
+                if (r === true && before?.name) {
+                    await settleInventory(active);
+                    const now = tally();
+                    const got = Object.fromEntries(
+                        Object.keys(now)
+                            .map(n => [n, now[n] - (had[n] ?? 0)])
+                            .filter(([, d]) => d > 0),
+                    );
+                    return {
+                        broke: before.name,
+                        pickedUp: Object.keys(got).length
+                            ? got
+                            : 'nothing (it dropped nothing, or the drop is still on the ground)',
+                    };
                 }
             }
             return r;
