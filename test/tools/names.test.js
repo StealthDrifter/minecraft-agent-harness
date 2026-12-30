@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mcData from 'minecraft-data';
 import { unknownName } from '../../src/tools/game/failures.js';
-import { gatherTypes } from '../../src/tools/game/gathering.js';
+import { gatherTypes, lookAtGoal } from '../../src/tools/game/gathering.js';
 import { placedForms } from '../../src/tools/game/placement.js';
 
 const registry = mcData('1.21.6');
@@ -33,4 +33,21 @@ test('placed items count as placed when they show up as their crop or wire block
     assert.ok(placedForms(registry, 'carrot').includes('carrots'));
     assert.ok(placedForms(registry, 'redstone').includes('redstone_wire'));
     assert.deepEqual(placedForms(registry, 'oak_planks'), ['oak_planks']);
+});
+
+test('blocks without a collision shape are approached by distance, solid ones by a visible face', () => {
+    class GoalNear {
+        constructor(x, y, z, r) {
+            Object.assign(this, { kind: 'near', r });
+        }
+    }
+    class GoalLookAtBlock {
+        constructor() {
+            this.kind = 'look';
+        }
+    }
+    const goals = { GoalNear, GoalLookAtBlock };
+    const at = { x: 3, y: 64, z: 3 };
+    assert.equal(lookAtGoal(goals, { position: at, boundingBox: 'empty' }, null).kind, 'near');
+    assert.equal(lookAtGoal(goals, { position: at, boundingBox: 'block' }, null).kind, 'look');
 });

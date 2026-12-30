@@ -37,6 +37,16 @@ function chanceDroppers(registry, wanted) {
     return [];
 }
 
+// Where to stand to mine a block. GoalLookAtBlock wants a ray from your eyes to hit one of the
+// block's faces, and rays pass through blocks with no collision shape (short_grass, flowers, crops,
+// saplings, torches), so for those it searches until it gives up. Standing within 2 blocks of them
+// is enough: they can be broken from there.
+export function lookAtGoal(goals, block, world) {
+    const p = block.position;
+    if (block.boundingBox === 'empty') return new goals.GoalNear(p.x, p.y, p.z, 2);
+    return new goals.GoalLookAtBlock(p, world, { reach: 4 });
+}
+
 // Message when none of the blocks can drop anything with what you carry (stone without a pickaxe),
 // naming the tools that would; null when one of them needs no tool or you have a fitting one.
 export function toolShortfall(active, blockNames) {
@@ -563,9 +573,7 @@ export function createGathering(ctx) {
                 await withDeadline(
                     active,
                     active.pathfinder.goto(
-                        hidden
-                            ? new goals.GoalNear(pos.x, pos.y, pos.z, 3)
-                            : new goals.GoalLookAtBlock(pos, active.world, { reach: 4 }),
+                        hidden ? new goals.GoalNear(pos.x, pos.y, pos.z, 3) : lookAtGoal(goals, block, active.world),
                     ),
                     walkMs,
                 );
@@ -699,11 +707,7 @@ export function createGathering(ctx) {
                 if (target && target.name !== 'air' && !seen(target)) {
                     const { goals, Movements } = await pathfinderModule();
                     active.pathfinder.setMovements(new Movements(active));
-                    await withDeadline(
-                        active,
-                        active.pathfinder.goto(new goals.GoalLookAtBlock(target.position, active.world, { reach: 4 })),
-                        20000,
-                    );
+                    await withDeadline(active, active.pathfinder.goto(lookAtGoal(goals, target, active.world)), 20000);
                 }
             } catch (error) {
                 if (ctx.signal?.aborted || error?.name === 'AbortError') throw error;
@@ -786,11 +790,7 @@ export function createGathering(ctx) {
             if (target && target.name !== 'air' && !seen(target)) {
                 const { goals, Movements } = await pathfinderModule();
                 active.pathfinder.setMovements(new Movements(active));
-                await withDeadline(
-                    active,
-                    active.pathfinder.goto(new goals.GoalLookAtBlock(target.position, active.world, { reach: 4 })),
-                    20000,
-                );
+                await withDeadline(active, active.pathfinder.goto(lookAtGoal(goals, target, active.world)), 20000);
             }
         } catch (error) {
             if (ctx.signal?.aborted || error?.name === 'AbortError') throw error;
