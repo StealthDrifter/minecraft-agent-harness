@@ -29,7 +29,7 @@ export function createSharedNotesTools({ file, agent }) {
     const append = {
         name: 'append_shared_note',
         label: 'append shared note',
-        description: `Append a brief note visible to every agent (maximum ${MAX_NOTE_CHARS} characters). Use for useful shared facts, plans, or decisions; do not put secrets here.`,
+        description: `Append a brief note visible to every agent (maximum ${MAX_NOTE_CHARS} characters); the latest few appear in everyone's observations as sharedNotes. Use for useful shared facts, plans, or decisions; do not put secrets here.`,
         parameters: {
             type: 'object',
             properties: { note: { type: 'string', minLength: 1, maxLength: MAX_NOTE_CHARS } },

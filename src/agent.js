@@ -67,6 +67,9 @@ const atom = (file, value) => {
     renameSync(tmp, file);
 };
 
+const NOTES_SHOWN = 800;
+const SHARED_SHOWN = 4;
+
 export async function startAgent(settings, options = {}) {
     setSettings({ ...settings });
     const c = validateAgentConfig(settings),
@@ -658,6 +661,30 @@ export async function startAgent(settings, options = {}) {
             }
             return out;
         };
+        // What the agent wrote down for itself, and the team's latest shared notes, so a lesson
+        // written once keeps applying after it has scrolled out of the conversation.
+        const notesView = () => {
+            const out = {};
+            try {
+                const file = path.join(root, 'notes.md');
+                const t = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';
+                if (t) out.mine = t.length > NOTES_SHOWN ? `...${t.slice(-NOTES_SHOWN)}` : t;
+            } catch {}
+            try {
+                const file = path.join(path.dirname(c.mailboxPath), 'shared-notes.jsonl');
+                if (existsSync(file))
+                    out.shared = readFileSync(file, 'utf8')
+                        .split('\n')
+                        .filter(Boolean)
+                        .slice(-SHARED_SHOWN)
+                        .map(line => {
+                            const n = JSON.parse(line);
+                            const body = String(n.note ?? n.text ?? '');
+                            return `${n.agent ?? n.from ?? '?'}: ${body.length > 200 ? `${body.slice(0, 200)}...` : body}`;
+                        });
+            } catch {}
+            return out;
+        };
         const observe = async options => {
             const current = await observeWorld(options);
             const alert = hitAlert();
@@ -672,6 +699,7 @@ export async function startAgent(settings, options = {}) {
             if (!inventoryHistory.length || Date.now() - inventoryHistory.at(-1).t > 30000)
                 inventoryHistory.push({ t: Date.now(), counts: inventoryCounts() });
             const recent = team ? recentSummary() : null;
+            const notes = team ? notesView() : null;
             const state = {
                 ...(alert ? { alert } : {}),
                 ...(orders.length ? { operatorOrders: orders } : {}),
@@ -685,6 +713,8 @@ export async function startAgent(settings, options = {}) {
                     : {}),
                 ...(mine ? { youBuilt: mine } : {}),
                 ...(recent ? { lastTenMinutes: recent } : {}),
+                ...(notes?.mine ? { yourNotes: notes.mine } : {}),
+                ...(notes?.shared?.length ? { sharedNotes: notes.shared } : {}),
                 ...current.state,
             };
             if (team) {

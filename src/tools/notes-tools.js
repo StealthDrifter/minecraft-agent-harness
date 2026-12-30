@@ -15,7 +15,7 @@ export function createNotesTools({ file, referenceDir = null }) {
         {
             name: 'my_notes',
             label: 'my notes',
-            description: `Your private notes file, kept between turns and restarts (up to ${MAX_NOTES} characters). action=read returns it; write replaces it with text; append adds text as a new line.`,
+            description: `Your private notes file, kept between turns, deaths and restarts (up to ${MAX_NOTES} characters); the end of it is shown to you in every observation as yourNotes, so what you learn and write here stays with you. action=read returns it; write replaces it with text; append adds text as a new line.`,
             parameters: {
                 type: 'object',
                 properties: {
