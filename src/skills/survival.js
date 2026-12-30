@@ -130,6 +130,8 @@ export async function interact(bot, x, y, z) {
     if (bot.interrupt_code) return;
     await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
     const held = bot.heldItem?.name ?? null;
+    const abovePos = block.position.offset(0, 1, 0);
+    const aboveBefore = bot.blockAt(abovePos)?.name;
     await bot.activateBlock(block);
     // Say what the click did to the block (a hoe turns grass into farmland), so a use that changed
     // nothing reads differently from one that worked.
@@ -139,11 +141,16 @@ export async function interact(bot, x, y, z) {
         now = bot.blockAt(block.position)?.name;
     }
     const using = held ? ` holding ${held}` : ' with an empty hand';
+    // Seeds on farmland or a torch on a block put something in the cell above instead.
+    const above = bot.blockAt(abovePos)?.name;
+    const grew = above && above !== aboveBefore ? `; ${above} is now on top of it at ${x}, ${y + 1}, ${z}` : '';
     skills.log(
         bot,
         now && now !== block.name
-            ? `Used ${block.name} at ${x}, ${y}, ${z}${using}; it is now ${now}.`
-            : `Interacted with ${block.name} at ${x}, ${y}, ${z}${using}.`,
+            ? `Used ${block.name} at ${x}, ${y}, ${z}${using}; it is now ${now}${grew}.`
+            : grew
+              ? `Used ${block.name} at ${x}, ${y}, ${z}${using}${grew}.`
+              : `Interacted with ${block.name} at ${x}, ${y}, ${z}${using}; nothing changed.`,
     );
 }
 
