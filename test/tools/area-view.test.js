@@ -37,3 +37,10 @@ test('view_area marks cells out of line of sight with ? and refuses oversized ar
     assert.equal(v.layers[0].rows[2], 'z=1 ???');
     assert.throws(() => areaView(bot, seen, { x1: 0, z1: 0, x2: 30, z2: 0 }), /at most 24/);
 });
+
+test('view_area says why when nothing in the area is in sight', () => {
+    const { bot, seen } = world(() => true);
+    const v = areaView(bot, seen, { x1: -1, z1: -1, x2: 1, z2: 1, y: 70, layers: 1 });
+    assert.match(v.note, /None of that area is in your line of sight from 0,65,0/);
+    assert.equal(areaView(world().bot, world().seen, { x1: -1, z1: -1, x2: 1, z2: 1, y: 65 }).note, undefined);
+});

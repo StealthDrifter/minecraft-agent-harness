@@ -44,6 +44,7 @@ export function areaView(bot, seen, a = {}) {
         .sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0]))
         .forEach(([n], i) => codes.set(n, SYMBOLS[i] ?? '$'));
     const legend = { '.': 'air', '?': 'not in your line of sight', '@': 'you' };
+    const unseen = grid.every(({ rows }) => rows.every(cells => cells.every(c => c.c === '?' || c.c === '@')));
     for (const [n, c] of codes) legend[c] = c === '$' ? 'other block' : n;
     return {
         area: { x: [x1, x2], z: [z1, z2], y: [y0, y0 + layers - 1] },
@@ -55,5 +56,10 @@ export function areaView(bot, seen, a = {}) {
             rows: rows.map((cells, i) => `z=${z1 + i} ${cells.map(c => c.c ?? codes.get(c.name)).join('')}`),
         })),
         legend,
+        ...(unseen
+            ? {
+                  note: `None of that area is in your line of sight from ${fx},${fy},${fz} (walls, a roof or terrain are in the way). Look from a spot with a view of it, for example from outside or from above.`,
+              }
+            : {}),
     };
 }
