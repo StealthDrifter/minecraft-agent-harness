@@ -433,6 +433,16 @@ export function createGathering(ctx) {
                 continue;
             }
             if (!NATURAL_TERRAIN.test(hit.name) || ctx.built?.has(hit.position)) return;
+            // Never dig out what you stand on when that drops you further than a safe fall, e.g.
+            // leaves under your feet on a tree top with the log you want below them.
+            const feet = active.entity.position;
+            const fx = Math.floor(feet.x),
+                fy = Math.floor(feet.y + 0.01),
+                fz = Math.floor(feet.z);
+            if (hit.position.x === fx && hit.position.z === fz && hit.position.y < fy) {
+                const drop = fy - hit.position.y + openDropBelow(active, fx, hit.position.y, fz);
+                if (drop > SAFE_DROP) return;
+            }
             const b = active.blockAt(hit.position);
             if (!b || b.diggable === false || lavaBeside(hit.position)) return;
             const tool = active.pathfinder?.bestHarvestTool?.(b);

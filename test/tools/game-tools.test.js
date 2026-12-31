@@ -1640,3 +1640,51 @@ test('the same call failing the same way again says it was repeated', async () =
     const other = await run('break_area', { ...box, x2: 24 });
     assert.doesNotMatch(other.details.error, /exact call/);
 });
+
+test('gather never digs out the leaves it stands on over a long drop', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => [];
+    // On a tree top: leaves at y=74..76 under the agent, the log it wants far below at y=67.
+    b.entity.position = new Vec3(0.5, 77, 0.5);
+    const cells = new Map([
+        ['0,76,0', 'oak_leaves'],
+        ['0,75,0', 'oak_leaves'],
+        ['0,74,0', 'oak_leaves'],
+        ['0,67,0', 'oak_log'],
+        ['0,66,0', 'dirt'],
+    ]);
+    const blockAt = p => {
+        const name = cells.get(`${p.x},${p.y},${p.z}`) ?? 'air';
+        return {
+            name,
+            position: new Vec3(p.x, p.y, p.z),
+            boundingBox: name === 'air' ? 'empty' : 'block',
+            diggable: true,
+            canHarvest: () => true,
+        };
+    };
+    b.blockAt = blockAt;
+    const dug = [];
+    b.dig = async block => {
+        dug.push(`${block.position.x},${block.position.y},${block.position.z}`);
+        cells.delete(dug.at(-1));
+    };
+    b.pathfinder.goto = async () => {};
+    b.world = b.world ?? {};
+    b.world.raycast = (from, dir, range) => {
+        for (let t = 0; t <= range; t += 0.1) {
+            const p = from.plus(dir.scaled(t)).floored();
+            if (cells.has(`${p.x},${p.y},${p.z}`)) return blockAt(p);
+        }
+        return null;
+    };
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => [blockAt(new Vec3(0, 67, 0))] },
+        perception: { isBlockVisible: () => false },
+    });
+    await run('gather', { block: 'oak_log', count: 1 });
+    assert.ok(!dug.includes('0,76,0'), `dug ${dug.join(' ')}`);
+});
