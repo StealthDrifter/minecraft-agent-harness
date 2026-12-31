@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
 import iterators from 'prismarine-world/src/iterators.js';
 import WorldSync from 'prismarine-world/src/worldsync.js';
-import { isEntityVisible, isBlockVisible } from '../../src/skills/perception.js';
+import { isEntityVisible, isBlockVisible, entityCentreVisible } from '../../src/skills/perception.js';
 import { isEntityVisible as before } from '../fixtures/perception-before.js';
 function fixture() {
     let reads = 0;
@@ -69,7 +69,8 @@ test('hard bound fails closed even if a dependency iterator stops making progres
         };
         const { bot, reads } = fixture();
         assert.equal(isEntityVisible(bot, { id: 2, position: new Vec3(5, 0.5, 0), height: 1 }), false);
-        assert.ok(reads() > 0 && reads() < 20);
+        // Up to three sample points on the body, each ray bounded on its own.
+        assert.ok(reads() > 0 && reads() < 60);
     } finally {
         iterators.RaycastIterator.prototype.next = original;
     }
@@ -94,6 +95,25 @@ test('bounded traversal matches original for 300 deterministic valid rays with o
             height: rand() * 2,
             position: new Vec3(rand() * 60 - 30, rand() * 60 - 30, rand() * 60 - 30),
         };
-        assert.equal(isEntityVisible(b.bot, e), before(a.bot, e));
+        assert.equal(entityCentreVisible(b.bot, e), before(a.bot, e));
     }
+});
+test('an entity counts as seen when part of it shows past a block that hides its middle', () => {
+    const { bot } = fixture();
+    bot.entity.eyeHeight = 1.62;
+    // A leaf block hanging at chest height between you and a 1.8-high mob: middle hidden, legs clear.
+    bot.world.getBlock = p => {
+        const q = p.floored();
+        return { position: q, shapes: q.x === 2 && q.y === 1 && q.z === 0 ? [[0, 0, 0, 1, 1, 1]] : [] };
+    };
+    const zombie = { id: 2, position: new Vec3(3.5, 0, 0.5), height: 1.8 };
+    bot.entity.position = new Vec3(0.5, 0, 0.5);
+    assert.equal(entityCentreVisible(bot, zombie), false);
+    assert.equal(isEntityVisible(bot, zombie), true);
+    // A wall as high as the mob still hides all of it.
+    bot.world.getBlock = p => {
+        const q = p.floored();
+        return { position: q, shapes: q.x === 2 && q.y >= 0 && q.y <= 2 ? [[0, 0, 0, 1, 1, 1]] : [] };
+    };
+    assert.equal(isEntityVisible(bot, zombie), false);
 });

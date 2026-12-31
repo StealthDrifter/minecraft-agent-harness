@@ -74,13 +74,23 @@ export function isBlockFaceVisible(bot, block, maxDistance = SIGHT_RANGE) {
     return isBlockVisible(bot, block, maxDistance) || blockSight(bot, block, maxDistance).visible;
 }
 
-export function isEntityVisible(bot, entity, maxDistance = SIGHT_RANGE) {
+function entityPointVisible(bot, entity, fraction, maxDistance) {
     if (!finiteVector(entity?.position) || entity.id === bot.entity?.id) return false;
     const height = entity.height ?? 1;
     if (!Number.isFinite(height)) return false;
-    const target = entity.position.offset(0, height / 2, 0);
-    const result = sightRay(bot, target, maxDistance);
+    const result = sightRay(bot, entity.position.offset(0, height * fraction, 0), maxDistance);
     return Boolean(result.valid && !result.hit);
+}
+
+// One line of sight to the middle of the body only.
+export function entityCentreVisible(bot, entity, maxDistance = SIGHT_RANGE) {
+    return entityPointVisible(bot, entity, 0.5, maxDistance);
+}
+
+// A player sees a mob if any part of it shows: a leaf or a ground corner across its middle
+// does not hide its head or legs. Middle first, then near the top and near the bottom.
+export function isEntityVisible(bot, entity, maxDistance = SIGHT_RANGE) {
+    return [0.5, 0.85, 0.15].some(f => entityPointVisible(bot, entity, f, maxDistance));
 }
 
 export function supportFaceSight(bot, support, faceVec) {
