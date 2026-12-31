@@ -14,6 +14,7 @@ import { RANGED, WEAPON, bestWeapon, breakOffHealth, fleeOutcome, reflexChoice }
 import * as skills from './skills/skills.js';
 import * as survival from './skills/survival.js';
 import * as perception from './skills/perception.js';
+import { areaView } from './tools/game/area-view.js';
 import * as world from './skills/world.js';
 import { guardPlayerChat } from './body/chat-guard.js';
 import { MailboxStore } from './comms/mailbox-store.js';
@@ -685,6 +686,30 @@ export async function startAgent(settings, options = {}) {
             } catch {}
             return out;
         };
+        // The shape of the agent's own build as top-down grids (what it can see of it), so walls,
+        // gaps and the inside read at a glance instead of from corner coordinates.
+        const buildShape = area => {
+            const { from, to } = area ?? {};
+            if (!from || !to || !bot.entity?.position) return null;
+            if (to.x - from.x > 11 || to.z - from.z > 11 || to.y - from.y > 5) return null;
+            try {
+                const v = areaView(bot, b => perception.isBlockFaceVisible(bot, b, 32), {
+                    x1: from.x - 1,
+                    z1: from.z - 1,
+                    x2: to.x + 1,
+                    z2: to.z + 1,
+                    y: from.y,
+                    layers: to.y - from.y + 1,
+                });
+                return {
+                    reading: v.reading,
+                    layers: Object.fromEntries(v.layers.map(l => [`y${l.y}`, l.rows])),
+                    legend: v.legend,
+                };
+            } catch {
+                return null;
+            }
+        };
         const observe = async options => {
             const current = await observeWorld(options);
             const alert = hitAlert();
@@ -695,6 +720,8 @@ export async function startAgent(settings, options = {}) {
             if (mine) {
                 const holes = ringOpenings(mine, (x, y, z) => bot.blockAt?.(new Vec3(x, y, z)));
                 if (holes) mine = { ...mine, ...holes };
+                const shape = buildShape(mine);
+                if (shape) mine = { ...mine, shape };
             }
             if (!inventoryHistory.length || Date.now() - inventoryHistory.at(-1).t > 30000)
                 inventoryHistory.push({ t: Date.now(), counts: inventoryCounts() });
