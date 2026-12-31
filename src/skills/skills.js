@@ -521,6 +521,20 @@ export async function breakBlockAt(bot, x, y, z) {
     return true;
 }
 
+// Yaw that sets a door across the wall it sits in: a wall running along x (solid on both x sides)
+// needs the door facing north or south (looking from where you stand toward it); a wall along z, east or
+// west. Null when the doorway has no clear wall direction. Mineflayer yaw: 0 north, pi south,
+// pi/2 west, -pi/2 east.
+export function doorFacingYaw(bot, cell) {
+    const solid = (dx, dz) => bot.blockAt(cell.offset(dx, 0, dz))?.boundingBox === 'block';
+    const p = bot.entity.position;
+    const alongX = solid(1, 0) && solid(-1, 0) && !solid(0, 1) && !solid(0, -1);
+    const alongZ = solid(0, 1) && solid(0, -1) && !solid(1, 0) && !solid(-1, 0);
+    if (alongX) return p.z < cell.z + 0.5 ? Math.PI : 0;
+    if (alongZ) return p.x < cell.x + 0.5 ? -Math.PI / 2 : Math.PI / 2;
+    return null;
+}
+
 export async function placeBlock(bot, blockType, x, y, z, placeOn = 'bottom', dontCheat = false) {
     const target_dest = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
 
@@ -741,7 +755,15 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn = 'bottom', do
             log(bot, 'Cannot place: target or support changed while preparing placement.');
             return false;
         }
-        await bot.placeBlock(buildOffBlock, faceVec);
+        const doorYaw = item_name.endsWith('_door') ? doorFacingYaw(bot, target_dest) : null;
+        if (doorYaw != null && typeof bot._genericPlace === 'function') {
+            // A door turns to face the way the player looks. Looking at the floor from beside the
+            // doorway sets it sideways in the wall, so face across the wall first, then click.
+            await bot.look(doorYaw, -0.9, true);
+            // The look goes out with the next physics tick; let it reach the server before the click.
+            await new Promise(resolve => setTimeout(resolve, 150));
+            await bot._genericPlace(buildOffBlock, faceVec, { swingArm: 'right', forceLook: 'ignore' });
+        } else await bot.placeBlock(buildOffBlock, faceVec);
         await new Promise(resolve => setTimeout(resolve, 200));
         if (!confirmed()) {
             log(
