@@ -41,6 +41,11 @@ function chanceDroppers(registry, wanted) {
 // block's faces, and rays pass through blocks with no collision shape (short_grass, flowers, crops,
 // saplings, torches), so for those it searches until it gives up. Standing within 2 blocks of them
 // is enough: they can be broken from there.
+// Trees and plants: natural unless an agent placed them (the built registry records every placement).
+// break_area clears them like gather does; go_to and place still never dig through logs.
+export const TREES_AND_PLANTS =
+    /^(.*_log|.*_wood|.*_stem|leaf_litter|.*_sapling|.*_mushroom|sweet_berry_bush|bush|firefly_bush|.*dry_grass|pink_petals|wildflowers|dandelion|poppy|.*_tulip|azure_bluet|oxeye_daisy|cornflower|lily_of_the_valley|allium|blue_orchid|cactus|bamboo|pumpkin|melon)$/;
+
 export function lookAtGoal(goals, block, world) {
     const p = block.position;
     if (block.boundingBox === 'empty') return new goals.GoalNear(p.x, p.y, p.z, 2);
@@ -870,7 +875,10 @@ export function createGathering(ctx) {
                     skip('unbreakable');
                     continue;
                 }
-                if (!a.include_built && (!NATURAL_TERRAIN.test(b.name) || ctx.built?.has(b.position))) {
+                if (
+                    !a.include_built &&
+                    (!(NATURAL_TERRAIN.test(b.name) || TREES_AND_PLANTS.test(b.name)) || ctx.built?.has(b.position))
+                ) {
                     skip(
                         ctx.built?.has(b.position)
                             ? `placed by ${ctx.built.builder(b.position) || 'an agent'}; pass include_built:true to break it`

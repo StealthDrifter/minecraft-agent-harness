@@ -153,6 +153,13 @@ test('break_area clears a box nearest column first, top down, skipping built blo
     assert.equal(breaks(b).pop(), '2,64,1');
 });
 
+test('break_area fells a natural tree trunk (logs are natural unless an agent placed them)', async () => {
+    const trunk = (x, y, z) => y <= 63 || (x === 2 && z === 0 && y <= 66);
+    const b = world(trunk, [0.5, 64, 0.5], { '2,64,0': 'oak_log', '2,65,0': 'oak_log', '2,66,0': 'leaf_litter' });
+    const r = result(await run(b, 'break_area', { x1: 2, y1: 64, z1: 0, x2: 2, y2: 66, z2: 0 }));
+    assert.equal(r.broke, 3, JSON.stringify(r.skipped));
+});
+
 test('break_area never breaks the block holding you up over a drop, and caps the box size', async () => {
     const pillar = (x, y, z) => (x === 0 && z === 0 ? y === 63 || y <= 40 : y <= 63 && !(x === 0 && z === 1 && y > 40));
     const b = world(pillar, [0.5, 64, 0.5]);
