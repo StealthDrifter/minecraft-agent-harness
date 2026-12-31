@@ -682,6 +682,13 @@ test('gather near with nothing there says so and names the spot', async () => {
     assert.match(out.details.error, /within 24 blocks of 10,64,0/);
     assert.match(out.details.error, /-30,64,0/);
     assert.equal(failureCode(await run('gather', { block: 'oak_log', count: 1, near: { x: 10, z: 0 } })), 'validation');
+    // A wider radius takes in the far log; the message names the radius asked for.
+    const wide = await run('gather', { block: 'oak_log', count: 1, near: { x: 10, y: 64, z: 0, radius: 6 } });
+    assert.match(wide.details.error, /within 6 blocks of 10,64,0/);
+    assert.equal(
+        failureCode(await run('gather', { block: 'oak_log', count: 1, near: { x: 10, y: 64, z: 0, radius: 90 } })),
+        'validation',
+    );
 });
 
 test('gather stops with missing_item when the tool cannot harvest', async () => {
@@ -1620,4 +1627,16 @@ test('post_chat does not repeat itself while nobody speaks, and speaks again onc
     listeners.chat('Tester', 'did you get the wood?');
     assert.equal((await say('Wood collection is complete. I dropped 25 logs. Standing by.')).details.posted, true);
     void run;
+});
+
+test('the same call failing the same way again says it was repeated', async () => {
+    const { run } = setup({});
+    const box = { x1: -15, y1: 60, z1: -15, x2: 25, y2: 85, z2: 25 };
+    const first = await run('break_area', box);
+    assert.equal(first.isError, true);
+    assert.doesNotMatch(first.details.error, /exact call/);
+    const second = await run('break_area', box);
+    assert.match(second.details.error, /made this exact call 2 times/);
+    const other = await run('break_area', { ...box, x2: 24 });
+    assert.doesNotMatch(other.details.error, /exact call/);
 });

@@ -22,6 +22,18 @@ export function createCore(ctx) {
         await done;
         if (!woke) active.isSleeping = false;
     };
+    // The same call failing the same way again: say so, since models otherwise loop on it.
+    const repeatedFailures = new Map();
+    const repeatNote = (key, message) => {
+        const prev = repeatedFailures.get(key);
+        const times = prev?.message === message ? prev.times + 1 : 1;
+        repeatedFailures.delete(key);
+        repeatedFailures.set(key, { message, times });
+        if (repeatedFailures.size > 32) repeatedFailures.delete(repeatedFailures.keys().next().value);
+        return times > 1 && !/already failed before/.test(message)
+            ? ` (You have now made this exact call ${times} times and it failed the same way each time; repeating it will not change the result. Change the arguments or do something else.)`
+            : '';
+    };
     const add = (toolName, description, properties, fn, { body = false, required } = {}) => {
         const parameters = object(properties, required);
         if (body) parameters.properties.timeout_ms = integer(1, 120000);
@@ -131,6 +143,7 @@ export function createCore(ctx) {
                             });
                         return output;
                     }
+                    repeatedFailures.delete(`${toolName}:${JSON.stringify(args)}`);
                     return result(value);
                 } catch (error) {
                     if (code !== 'validation') {
@@ -162,10 +175,14 @@ export function createCore(ctx) {
                             };
                         } catch {}
                     }
+                    const again =
+                        error.name === 'AbortError'
+                            ? ''
+                            : repeatNote(`${toolName}:${JSON.stringify(args)}`, String(error.message));
                     return withFailureCode(
                         {
                             ...result({
-                                error: String(error.message),
+                                error: String(error.message) + again,
                                 cancelled: error.name === 'AbortError',
                                 ...(facts ? { code, facts } : {}),
                             }),

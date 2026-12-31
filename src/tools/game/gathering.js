@@ -1,7 +1,7 @@
 import { abortError, failWith, unknownName } from './failures.js';
 import { NATURAL_TERRAIN, SAFE_DROP, fmtDrop, guardBuiltBlocks, openDropBelow } from './guards.js';
 import { gatherSkips, posKey, requireFunction, settleInventory, untilAbort } from './runtime.js';
-import { coords, count, name, object } from './schema.js';
+import { coords, count, integer, name, object } from './schema.js';
 
 // What to dig for a requested name: the block itself if it is one, plus the natural blocks that drop it
 // (stone for cobblestone, grass_block for dirt, coal_ore for coal, gravel for flint).
@@ -103,8 +103,8 @@ export function createGathering(ctx) {
     add(
         'gather',
         'Collect up to count blocks of a type (oak_log, dirt, cobblestone, ...), or the item they drop (coal digs coal_ore, flint digs gravel; wheat_seeds digs grass, which drops them only sometimes, so it keeps going until count seeds have come in). Walks to the nearest one it can see from a standing spot, mines it with your best tool and picks up the drop, then the next. Blocks it cannot reach are skipped and the next is tried. Searches 64 blocks around you for ones in sight; if none is in sight it also tries ones hidden within 12 blocks and no more than 4 below your feet (e.g. stone under the dirt), digging to them. May dig through natural terrain or pillar up to reach one. Up to ~2 minutes; returns what it got.' +
-            ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within 24 blocks of it.',
-        { block: name, count, near: object(coords) },
+            ' Pass near {x,y,z} to gather around a spot you know about (seen earlier or told by another agent): it walks there first, then only collects within near.radius blocks of it (default 24), e.g. to clear one area.',
+        { block: name, count, near: object({ ...coords, radius: integer(2, 48) }, ['x', 'y', 'z']) },
         async (a, { bot: active, signal, deadline }) => {
             const skippedHere = (entry, now) =>
                 Boolean(entry) &&
@@ -154,7 +154,7 @@ export function createGathering(ctx) {
                 } catch {}
             };
             signal?.addEventListener('abort', onAbort, { once: true });
-            const NEAR_R = 24,
+            const NEAR_R = a.near?.radius ?? 24,
                 near = a.near;
             const dNear = p => Math.hypot(p.x - near.x, p.y - near.y, p.z - near.z);
             try {
