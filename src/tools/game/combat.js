@@ -267,6 +267,7 @@ export function createCombat(ctx) {
                 mv = new Movements(active);
                 mv.canDig = false;
                 mv.allowSprinting = true;
+                mv.pi_sprint = true;
                 active.pi_terrainGuard?.(mv);
                 active.pathfinder.setMovements(mv);
             } catch {}

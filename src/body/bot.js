@@ -110,6 +110,21 @@ export function throttleMovementPackets(client, intervalMs = 50, clock = { now: 
     return client;
 }
 
+// Walking costs no hunger in Minecraft; sprinting and sprint-jumping are what empty the food bar.
+// The pathfinder sprints by default, which starved agents within ~11 minutes of ordinary work, so
+// paths are walked unless a caller marks its movements pi_sprint (flee).
+export function walkByDefault(bot) {
+    const pf = bot.pathfinder;
+    if (!pf || pf.pi_walk || typeof pf.setMovements !== 'function') return;
+    pf.pi_walk = true;
+    const set = pf.setMovements.bind(pf);
+    pf.setMovements = movements => {
+        if (movements && !movements.pi_sprint) movements.allowSprinting = false;
+        return set(movements);
+    };
+    if (pf.movements && !pf.movements.pi_sprint) pf.movements.allowSprinting = false;
+}
+
 // mineflayer-pathfinder's bestHarvestTool returns the first item in the inventory when nothing digs
 // faster than a bare hand (dirt, sand, leaves), and equips it without the lock its scaffold placing
 // uses. A dig and a pillar step in the same tick then race, and the scaffold click can go out with
@@ -173,6 +188,8 @@ export function initBot(username) {
     // Plugins are injected after login, so bot.pathfinder only exists from then on.
     bot.once('login', () => onlyRealTools(bot));
     bot.once('spawn', () => onlyRealTools(bot));
+    bot.once('login', () => walkByDefault(bot));
+    bot.once('spawn', () => walkByDefault(bot));
     bot.loadPlugin(pvp);
     bot.loadPlugin(collectblock);
     bot.once('resourcePack', () => {
