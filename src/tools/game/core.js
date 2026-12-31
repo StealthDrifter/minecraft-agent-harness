@@ -23,6 +23,7 @@ export function createCore(ctx) {
         if (!woke) active.isSleeping = false;
     };
     // The same call failing the same way again: say so, since models otherwise loop on it.
+    const CELL_REPEAT_NOTE = / \(This cell already failed before; do not repeat the same call\.\)/;
     const repeatedFailures = new Map();
     const repeatNote = (key, message) => {
         const prev = repeatedFailures.get(key);
@@ -30,7 +31,7 @@ export function createCore(ctx) {
         repeatedFailures.delete(key);
         repeatedFailures.set(key, { message, times });
         if (repeatedFailures.size > 32) repeatedFailures.delete(repeatedFailures.keys().next().value);
-        return times > 1 && !/already failed before/.test(message)
+        return times > 1
             ? ` (You have now made this exact call ${times} times and it failed the same way each time; repeating it will not change the result. Change the arguments or do something else.)`
             : '';
     };
@@ -175,14 +176,15 @@ export function createCore(ctx) {
                             };
                         } catch {}
                     }
+                    // place adds its own softer note from the second failure on; compare without it
+                    // and let the count replace it, so the first and later failures match.
+                    const bare = String(error.message).replace(CELL_REPEAT_NOTE, '');
                     const again =
-                        error.name === 'AbortError'
-                            ? ''
-                            : repeatNote(`${toolName}:${JSON.stringify(args)}`, String(error.message));
+                        error.name === 'AbortError' ? '' : repeatNote(`${toolName}:${JSON.stringify(args)}`, bare);
                     return withFailureCode(
                         {
                             ...result({
-                                error: String(error.message) + again,
+                                error: again ? bare + again : String(error.message),
                                 cancelled: error.name === 'AbortError',
                                 ...(facts ? { code, facts } : {}),
                             }),

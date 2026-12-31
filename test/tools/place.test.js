@@ -165,6 +165,11 @@ test('no_support: structured failure with missingSupport chain and a concrete ne
     assert.match(f.facts.reason, /or 3 support blocks in a row, starting with place\(2,-60,0,oak_planks\)/);
     const r2 = await w.run('place', { x: 2, y: -57, z: 0, block: 'oak_planks' });
     assert.equal(r2.details.facts.repeat, true);
+    // The second identical failure is counted as a repeat of the first, not as a new message.
+    assert.match(r2.details.error, /made this exact call 2 times/);
+    assert.doesNotMatch(r2.details.error, /This cell already failed before/);
+    const r3 = await w.run('place', { x: 2, y: -57, z: 0, block: 'oak_planks' });
+    assert.match(r3.details.error, /made this exact call 3 times/);
     assert.deepEqual(w.placed, []);
 });
 test('occupied: same block is success (already present); other block fails occupied_target with next', async () => {
