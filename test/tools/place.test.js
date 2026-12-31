@@ -278,6 +278,9 @@ test('a door with air under it fails at once and names the cell below', async ()
     const r = await w.run('place', { x: 2, y: -59, z: 0, block: 'oak_door' });
     assert.equal(failureCode(r), 'no_support');
     assert.match(r.content[0].text, /stand on a solid block.*2,-60,0 below it holds air/);
+    // The suggestion fills the floor with a full block and keeps the door where it was asked for,
+    // never a door under the door.
+    assert.equal(r.details.facts.next, 'place(2,-60,0,dirt), then place the oak_door at 2,-59,0 again');
     assert.deepEqual(w.placed, []);
 });
 test('a floating torch is offered a column of a solid block under it, not a column of torches', async () => {

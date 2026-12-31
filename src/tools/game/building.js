@@ -33,6 +33,14 @@ export function createBuilding(ctx) {
         tower,
         walkTo,
     } = ctx;
+    // Supports are filled with a full block: a door, torch or slab cannot hold anything up.
+    const supportFiller = (active, block) =>
+        active.registry?.blocksByName?.[block]?.boundingBox === 'block' &&
+        !/_(door|trapdoor|slab|stairs|fence|fence_gate|pane|wall|sign|carpet|button|pressure_plate)$|^(torch|ladder|lantern)$/.test(
+            block,
+        )
+            ? block
+            : scaffoldName(active);
     // Leaves in the way are broken the way a player clears a canopy: from where you stand, break
     // whichever natural leaves block the view of the target, nearest first, then the target itself.
     // Gives up on anything that is not leaves or vines, built by someone, or out of reach.
@@ -234,14 +242,7 @@ export function createBuilding(ctx) {
                     }
                 }
                 const gap = groundY != null ? cell.y - groundY - 1 : null;
-                // Supports are filled with a full block: a door, torch or slab cannot hold up the target.
-                const filler =
-                    active.registry?.blocksByName?.[a.block]?.boundingBox === 'block' &&
-                    !/_(door|trapdoor|slab|stairs|fence|fence_gate|pane|wall|sign|carpet|button|pressure_plate)$|^(torch|ladder|lantern)$/.test(
-                        a.block,
-                    )
-                        ? a.block
-                        : scaffoldName(active);
+                const filler = supportFiller(active, a.block);
                 // A target floating over ground is usually the top of a wall or pillar: offer the whole
                 // column from the ground up rather than one block, which only moves the gap up by one.
                 const column =
@@ -463,14 +464,18 @@ export function createBuilding(ctx) {
             if (signal?.aborted || placeError?.name === 'AbortError') throw placeError;
             const code = failureCode(placeError);
             const facts = failureFacts.get(placeError) ?? {};
+            // A door refused for the air under it needs that cell filled, with a full block, and then
+            // the door again in the same spot (the doorway the agent chose).
             const next =
-                code === 'no_support'
-                    ? fmt(a.block, missingSupport(active, cell).placeFirst)
-                    : code === 'placement_unconfirmed'
-                      ? 'observe_world to check the cell before placing again'
-                      : code === 'missing_item'
-                        ? 'use a block name you can place'
-                        : 'observe_world, then place again';
+                code === 'no_support' && facts.below
+                    ? `${fmt(supportFiller(active, a.block), facts.below)}, then place the ${a.block} at ${k} again`
+                    : code === 'no_support'
+                      ? fmt(supportFiller(active, a.block), missingSupport(active, cell).placeFirst)
+                      : code === 'placement_unconfirmed'
+                        ? 'observe_world to check the cell before placing again'
+                        : code === 'missing_item'
+                          ? 'use a block name you can place'
+                          : 'observe_world, then place again';
             throw fail(
                 code === 'unknown' ? 'action_failed' : code,
                 String(placeError.message).split(' Suggested spot')[0],

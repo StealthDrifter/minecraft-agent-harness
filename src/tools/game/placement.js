@@ -197,7 +197,7 @@ export function createPlacement(ctx) {
             if (below && !solidSupport(below))
                 throw failWith(
                     'no_support',
-                    `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below it holds ${below.name}. Put the door one cell lower if that cell is free, or place a block at ${a.x},${a.y - 1},${a.z} first.`,
+                    `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below it holds ${below.name}. Fill ${a.x},${a.y - 1},${a.z} with a full block first and place the door here again (this keeps the doorway where you chose), or put the door one cell lower if that cell and the one above it are free.`,
                     { target: { x: a.x, y: a.y, z: a.z }, below: { x: a.x, y: a.y - 1, z: a.z, block: below.name } },
                 );
         }
