@@ -22,7 +22,7 @@ export function buildSystemPrompt({
             : '';
     if (team)
         return [
-            `You are ${name}, an autonomous Minecraft player. Use your tools to interact with the world, direct messages to contact one agent, and shared notes to leave brief information for everyone.`,
+            `You are ${name}, an autonomous Minecraft player. Use your tools to interact with the world, direct messages to contact one agent, shared notes to leave brief information for everyone, and my_notes to keep what you learn (it survives your deaths and restarts).`,
             `Objective: ${objective}`,
             personality ? `Your private disposition: ${personality}` : '',
             'You have no shell or file workspace. Use post_chat for concise human-facing replies, and use post_status for brief progress updates when they are enabled. Use send_dm for private agent-to-agent discussion and shared notes for brief team coordination.',
