@@ -48,3 +48,31 @@ test('a stray block outside the walls does not move the walls onto open ground',
     assert.equal(r.openingsInOuterWalls, 1);
     assert.deepEqual(r.openings, [{ x: 4, y: 65, z: 3 }]);
 });
+
+test('a roof overhang and a few blocks outside one wall do not make a phantom wall', () => {
+    // The r130 case: the roof runs one row past the north wall and two stray blocks sit in that row,
+    // so the outer row is about half full; the real wall one row in is full.
+    const base = hut();
+    const extra = new Set(['0,66,-1', '1,66,-1', '2,66,-1', '3,66,-1', '4,66,-1', '0,64,-1', '1,65,-1']);
+    const blockAt = (x, y, z) =>
+        extra.has(`${x},${y},${z}`) ? { name: 'oak_planks', boundingBox: 'block' } : base(x, y, z);
+    const r = ringOpenings({ from: { x: 0, y: 64, z: -1 }, to: { x: 4, y: 66, z: 4 } }, blockAt);
+    assert.deepEqual(r, { openingsInOuterWalls: 0 });
+});
+
+test('a half-built wall is still the wall, not skipped for the room behind it', () => {
+    const holes = ['1,64,0', '2,64,0', '3,64,0', '1,65,0', '2,65,0', '3,65,0', '0,65,0'];
+    const r = ringOpenings(area, hut({ holes }));
+    assert.ok(
+        r.openings.some(o => o.z === 0),
+        JSON.stringify(r),
+    );
+});
+
+test('a wall shared with the neighbour house is not a row of holes', () => {
+    // The agent built only x=1..4; its west wall is the neighbour's east wall at x=0.
+    const base = hut();
+    const mine = (x, y, z) => base(x, y, z);
+    const r = ringOpenings({ from: { x: 1, y: 64, z: 0 }, to: { x: 4, y: 66, z: 4 } }, mine);
+    assert.deepEqual(r, { openingsInOuterWalls: 0 });
+});
