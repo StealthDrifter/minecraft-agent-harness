@@ -854,10 +854,16 @@ class MinecraftSession {
         if (resume && this.options.resumeThinkingLevel) this.setThinking(this.options.resumeThinkingLevel);
         try {
             const headline = this.options.turnHeadline?.();
+            // A reply that only announced what it would do ("Let me craft it:") changed nothing in the game;
+            // without saying so the next turn looks the same and the model repeats the announcement.
+            const noCall = this.saidWithoutActing
+                ? `Your last ${this.saidWithoutActing === 1 ? 'reply' : `${this.saidWithoutActing} replies`} called no tool, so nothing happened in the game.\n`
+                : '';
             if (cycle.events.length) metric(this.options.onEventsDelivered, { events: cycle.events });
             await this.session.prompt(
                 (resume ? `${resume}\n\n` : '') +
                     (headline ? `${headline}\n\n` : '') +
+                    noCall +
                     (this.options.continuous
                         ? `Next turn.${cycle.events.length ? `\nEvents since your last turn:\n${JSON.stringify(cycle.events)}` : ''}\nUse the current observation.`
                         : `Wake events:\n${JSON.stringify(cycle.events)}\nUse the current observation.`),
@@ -915,6 +921,10 @@ class MinecraftSession {
             if (resume && this.options.resumeThinkingLevel && !this.resume)
                 this.setThinking(this.options.thinkingLevel);
             this.active = null;
+            this.saidWithoutActing =
+                !cycle.failed && !cycle.stop && cycle.steps > 0 && cycle.tools === 0
+                    ? (this.saidWithoutActing ?? 0) + 1
+                    : 0;
             if (cycle.failed) {
                 this.failures++;
                 this.nextWakeAt =

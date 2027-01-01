@@ -1027,6 +1027,37 @@ test('continuous: next turn starts immediately, urgent events neither wake nor i
     await f.runner.close();
 });
 
+test('continuous: after a reply that called no tool, the next turn says nothing happened', async () => {
+    const f = await fixture({ continuous: true });
+    let turns = 0;
+    f.fake.script = async () => {
+        await f.fake.context();
+        // Turns 1 and 2 only talk ("Let me craft it:"), as a local model sometimes does.
+        if (++turns === 3) f.runner.paused = true;
+    };
+    f.runner.start();
+    await f.clock.advance();
+    assert.ok(f.prompts.length >= 3, `turns ${f.prompts.length}`);
+    assert.match(f.prompts[0], /^Next turn\./);
+    assert.match(f.prompts[1], /^Your last reply called no tool, so nothing happened in the game\.\nNext turn\./);
+    assert.match(f.prompts[2], /^Your last 2 replies called no tool/);
+    await f.runner.close();
+    const g = await fixture({
+        continuous: true,
+        tools: [tool('act', async () => ({ content: [{ type: 'text', text: 'done' }] }))],
+    });
+    turns = 0;
+    g.fake.script = async () => {
+        await g.fake.context();
+        if (++turns === 1) await g.fake.call('act');
+        else g.runner.paused = true;
+    };
+    g.runner.start();
+    await g.clock.advance();
+    assert.match(g.prompts[1] ?? '', /^Next turn\./, 'a turn that acted leaves no notice');
+    await g.runner.close();
+});
+
 test('hit restart: a hit during a model call cancels it and the new turn opens with the hit alert', async () => {
     let unread = null;
     const f = await fixture({
