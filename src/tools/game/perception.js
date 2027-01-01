@@ -11,7 +11,16 @@ export function createPerception(ctx) {
             range: integer(1, 64),
             block: { ...name, minLength: 0, pattern: '^[a-z0-9_]*$' },
         },
-        (a, { signal }) => observe({ ...a, image: a.image ?? !perStepFrames, signal }),
+        async (a, { signal }) => {
+            const out = await observe({ ...a, image: a.image ?? !perStepFrames, signal });
+            // An empty list reads as "there are none"; say what was actually searched.
+            const st = out?.state;
+            if (a.block && st && typeof st === 'object') {
+                const p = st.position;
+                st.searched = `${a.block} in line of sight from where you stand${p ? ` (${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)})` : ''}, within ${a.range ?? 16} blocks of you; blocks hidden behind leaves, trees or terrain are not listed.`;
+            }
+            return out;
+        },
         { required: [] },
     );
     add(

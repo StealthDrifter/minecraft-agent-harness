@@ -323,6 +323,18 @@ test('LOS observations remove hidden blocks/entities, return fresh images and ne
     assert.equal(captures, 2);
 });
 
+test('observe_world with a block says what it searched, so an empty list is not read as none anywhere', async () => {
+    const { run } = setup({
+        observe: async () => ({ state: { position: { x: -15.5, y: 79, z: -19.5 }, blocks: [] }, frame: null }),
+    });
+    const out = await run('observe_world', { block: 'oak_log', range: 20 });
+    assert.match(
+        JSON.stringify(out.details),
+        /oak_log in line of sight from where you stand \(-15,79,-19\), within 20 blocks of you; blocks hidden behind leaves, trees or terrain are not listed/,
+    );
+    const plain = await run('observe_world', {});
+    assert.doesNotMatch(JSON.stringify(plain.details), /searched/);
+});
 test('Pi image output is native image content; camera failure is explicit not stale', async () => {
     const { run } = setup({
         observe: async () => ({ state: { camera: 'fresh' }, frame: { data: 'YWJj', mimeType: 'image/png' } }),
