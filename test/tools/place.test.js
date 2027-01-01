@@ -10,7 +10,14 @@ const registry = minecraftData('1.21.4');
 const key = p => `${p.x},${p.y},${p.z}`;
 function makeWorld(
     solids,
-    { mode = 'creative', at = [0.5, -60, 0.5], path = () => 'success', item = true, built = null } = {},
+    {
+        mode = 'creative',
+        at = [0.5, -60, 0.5],
+        path = () => 'success',
+        item = true,
+        built = null,
+        world = undefined,
+    } = {},
 ) {
     const cells = new Map(solids.map(([x, y, z, name = 'stone']) => [key({ x, y, z }), name]));
     const block = p => {
@@ -104,6 +111,7 @@ function makeWorld(
         skills: survival,
         observe: async () => ({ state: {}, frame: null }),
         built,
+        world,
         optionalTools: ['place_box', 'shelter'],
     });
     return { b, cells, placed, log, dug, run: (n, a) => tools.find(t => t.name === n).execute('id', a), tools };
@@ -791,4 +799,37 @@ test('natural block covered by a built block fails at once instead of digging', 
     assert.match(r.details.facts.reason, /covered by oak_planks at y=-59/);
     assert.equal(r.details.facts.next, 'place(1,-58,0,oak_planks)');
     assert.deepEqual(w.dug, []);
+});
+test('gather climbs a scaffold of the logs you carry to a floating log, cuts it and takes the tower down', async () => {
+    // The top of a tree whose trunk was cut: one log 7 above the floor with air beneath it.
+    let w;
+    w = makeWorld([...floor, [0, -54, 3, 'oak_log']], {
+        mode: 'survival',
+        at: [0.5, -60, 1.5],
+        world: {
+            getNearestBlocks: (bot, types) =>
+                [...w.cells]
+                    .filter(([, n]) => types.includes(n))
+                    .map(([k]) => bot.blockAt(new Vec3(...k.split(',').map(Number)))),
+        },
+    });
+    // Only spots on the floor can be walked to; the log itself is out of reach from there.
+    const walk = w.b.pathfinder.goto;
+    w.b.pathfinder.goto = async goal => {
+        if (goal.y == null || goal.y > -60) throw new Error('No path to the goal!');
+        return walk(goal);
+    };
+    let logs = 6;
+    w.b.inventory.items = () => (logs > 0 ? [{ name: 'oak_log', type: 1, count: logs, slot: 36 }] : []);
+    w.b.findBlocks = () =>
+        [...w.cells].filter(([, n]) => n.endsWith('_log')).map(([k]) => new Vec3(...k.split(',').map(Number)));
+    const r = await w.run('gather', { block: 'oak_log', count: 1 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    const res = r.details.result;
+    assert.equal(res.mined, 1, JSON.stringify(res));
+    assert.equal(res.scaffoldClimbs?.[0]?.scaffold, 'oak_log', JSON.stringify(res));
+    assert.equal(res.scaffoldClimbs[0].removed, res.scaffoldClimbs[0].placed);
+    assert.ok(w.dug.includes('0,-54,3'), JSON.stringify(w.dug));
+    assert.ok(![...w.cells.values()].includes('oak_log'), 'no log or scaffold left standing');
+    assert.ok(!w.log.some(l => /towers=true/.test(l)), 'the pathfinder never pillars on its own');
 });

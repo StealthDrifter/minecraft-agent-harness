@@ -89,6 +89,14 @@ function recipeLine(active, itemName) {
     return ` One ${itemName} takes ${parts.map(x => `${x.n} ${x.name} (you have ${have(x.name)})`).join(' + ')}${best.requiresTable ? ', crafted at a crafting table' : ''}.`;
 }
 
+// Walks while mining place nothing: a pathfinder pillar or bridge would be left standing in the world.
+// Reaching a log high up goes through climbToward, which takes its scaffold back down.
+function noPlacing(movements) {
+    movements.allow1by1towers = false;
+    movements.scafoldingBlocks = []; // (the pathfinder's own spelling)
+    return movements;
+}
+
 export function createGathering(ctx) {
     const {
         add,
@@ -148,6 +156,7 @@ export function createGathering(ctx) {
             if (!skip) gatherSkips.set(active.username, (skip = new Map()));
             const started = Date.now(),
                 skipped = [],
+                climbs = [],
                 minedAt = [];
             let mined = 0,
                 misses = 0,
@@ -238,7 +247,15 @@ export function createGathering(ctx) {
                         : null;
                     let outcome;
                     try {
-                        outcome = await mineOne(active, target, Movements, goals, blockStop.signal, stopAt + 15000);
+                        outcome = await mineOne(
+                            active,
+                            target,
+                            Movements,
+                            goals,
+                            blockStop.signal,
+                            stopAt + 15000,
+                            climbs,
+                        );
                     } catch (error) {
                         if (signal?.aborted || !blockStop.signal.aborted) throw error;
                         break;
@@ -381,6 +398,7 @@ export function createGathering(ctx) {
                         .filter(([, delta]) => delta),
                 ),
                 ...(skipped.length ? { skipped: skipped.slice(0, 5) } : {}),
+                ...(climbs.length ? { scaffoldClimbs: climbs.slice(0, 5) } : {}),
                 ...(climbedBack ? { climbedBackToSurface: climbedBack } : {}),
                 ...(!climbedBack && nowY < startY - 3
                     ? {
@@ -418,7 +436,7 @@ export function createGathering(ctx) {
                     .map(q => new goals.GoalBlock(q.x, q.y, q.z)),
             ].slice(0, 3)) {
                 try {
-                    active.pathfinder.setMovements(guardBuiltBlocks(active, new Movements(active)));
+                    active.pathfinder.setMovements(noPlacing(guardBuiltBlocks(active, new Movements(active))));
                     await withDeadline(active, active.pathfinder.goto(goal), 6000);
                 } catch {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
@@ -573,18 +591,94 @@ export function createGathering(ctx) {
         }
         return out.sort((p, q) => p.position.y - q.position.y);
     }
-    async function mineOne(active, block, Movements, goals, signal, until = Infinity) {
+    // A log too high to reach from the ground (the top of a tree whose trunk is gone, or a tall trunk):
+    // build a short scaffold tower beside it, or under it when it floats, from dirt, cobblestone,
+    // planks or logs you carry, as a player pillars up. Returns the scaffold cells, or null.
+    async function climbToward(active, pos, signal, Movements) {
+        const { tower, walkTo, scaffoldName, passable, solidSupport } = ctx;
+        if (![tower, walkTo, scaffoldName, passable, solidSupport].every(f => typeof f === 'function')) return null;
+        const feet = active.entity.position;
+        if (pos.y - Math.floor(feet.y + 0.01) < 3) return null;
+        const scaf = scaffoldName(active);
+        const have = (active.inventory?.items?.() ?? []).filter(i => i.name === scaf).reduce((n, i) => n + i.count, 0);
+        if (!have) return null;
+        const options = [];
+        for (let dx = -1; dx <= 1; dx++)
+            for (let dz = -1; dz <= 1; dz++) {
+                const x = pos.x + dx,
+                    z = pos.z + dz;
+                // Under the log your head must stay below it; beside it you can stand a level higher.
+                const standY = dx === 0 && dz === 0 ? pos.y - 2 : pos.y - 1;
+                let g = standY - 1;
+                while (g > standY - 10 && passable(at(active, x, g, z))) g--;
+                if (!solidSupport(at(active, x, g, z))) continue;
+                let clear = true;
+                for (let y = g + 1; y <= standY + 1 && clear; y++) if (!passable(at(active, x, y, z))) clear = false;
+                const height = standY - (g + 1);
+                if (!clear || height < 1 || height > Math.min(have, 8)) continue;
+                options.push({
+                    base: { x, y: g + 1, z },
+                    stand: { x, y: standY, z },
+                    height,
+                    move: Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z),
+                });
+            }
+        options.sort((p, q) => p.height - q.height || p.move - q.move);
+        const moves = noPlacing(guardBuiltBlocks(active, new Movements(active)));
+        for (const o of options.slice(0, 3)) {
+            if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+            const cells = [];
+            try {
+                await walkTo(active, { stand: o.base }, moves, signal);
+                await tower(active, { stand: o.stand, height: o.height, scaffold: scaf }, signal, cells);
+                return cells;
+            } catch (error) {
+                if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                if (cells.length) await ctx.removeScaffold(active, cells, { x: NaN, y: NaN, z: NaN });
+            }
+        }
+        return null;
+    }
+    async function mineOne(active, block, Movements, goals, signal, until = Infinity, climbs = null) {
+        const scaffold = [];
+        let outcome;
+        try {
+            outcome = await mineOneFrom(active, block, Movements, goals, signal, until, scaffold);
+        } finally {
+            if (scaffold.length) {
+                const back = await ctx.removeScaffold(active, scaffold, { x: NaN, y: NaN, z: NaN });
+                const left = back.left.filter(c => !/^now (air|cave_air)\b/.test(c.reason));
+                climbs?.push({
+                    toReach: posKey(block.position),
+                    scaffold: scaffold[0].name,
+                    placed: scaffold.length,
+                    removed: scaffold.length - left.length,
+                    ...(left.length ? { left } : {}),
+                });
+            }
+        }
+        if (outcome === true && scaffold.length && !signal?.aborted)
+            await pickupDrops(active, block.position, goals, signal);
+        return outcome;
+    }
+    async function mineOneFrom(active, block, Movements, goals, signal, until, scaffold) {
         const pos = block.position;
         const inReach = b =>
             active.entity.position.distanceTo(pos) <= 5 &&
             requireFunction(perception, 'isBlockVisible')(active, b, 4.5);
         const hidden = !requireFunction(perception, 'isBlockVisible')(active, block, 64);
+        const climbInto = async () => {
+            if (scaffold.length || Date.now() > until - 5000) return false;
+            const cells = await climbToward(active, pos, signal, Movements);
+            if (cells) scaffold.push(...cells);
+            return Boolean(cells);
+        };
         // Walking is capped by the time gather has left, so one far block cannot run past its deadline.
         const walkMs = Math.min(20000, until - Date.now());
         if (!inReach(block) && walkMs < 3000) return { code: 'timeout', reason: 'out of time for this gather' };
         if (!inReach(block)) {
             try {
-                active.pathfinder.setMovements(new Movements(active));
+                active.pathfinder.setMovements(noPlacing(new Movements(active)));
                 await withDeadline(
                     active,
                     active.pathfinder.goto(
@@ -594,7 +688,7 @@ export function createGathering(ctx) {
                 );
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
-                if (!hidden)
+                if (!hidden && !(await climbInto()))
                     return {
                         code: 'no_path',
                         reason: `no walkable spot with a view of it (${String(error?.message ?? error).slice(0, 60)})`,
@@ -604,6 +698,8 @@ export function createGathering(ctx) {
         // A buried block, or one in view but blocked from where you ended up: dig out the natural blocks
         // between your eyes and it, as a player would.
         if (hidden || !inReach(active.blockAt(pos) ?? block))
+            await digToward(active, pos, signal, { Movements, goals });
+        if (!inReach(active.blockAt(pos) ?? block) && (await climbInto()))
             await digToward(active, pos, signal, { Movements, goals });
         const fresh = active.blockAt(pos);
         if (!fresh || fresh.name !== block.name)
@@ -635,7 +731,8 @@ export function createGathering(ctx) {
                         : `mining stopped: ${String(error?.message ?? error).slice(0, 80)}`,
             };
         }
-        await pickupDrops(active, pos, goals, signal);
+        // Off a scaffold, the tower comes down first (mineOne), then the drop is picked up.
+        if (!scaffold.length) await pickupDrops(active, pos, goals, signal);
         return true;
     }
     // The item a just-mined block dropped, if it lies within a couple of blocks: walk onto it (2 s at most).
@@ -657,7 +754,7 @@ export function createGathering(ctx) {
         try {
             // A drop often lies in the one-block-high gap the mining left; the pathfinder may dig natural
             // blocks (never anyone's build) to step down to it.
-            if (Movements) active.pathfinder.setMovements(guardBuiltBlocks(active, new Movements(active)));
+            if (Movements) active.pathfinder.setMovements(noPlacing(guardBuiltBlocks(active, new Movements(active))));
             await withDeadline(
                 active,
                 active.pathfinder.goto(new goals.GoalBlock(Math.floor(d.x), Math.floor(d.y), Math.floor(d.z))),
@@ -721,7 +818,7 @@ export function createGathering(ctx) {
                     (perception.isBlockFaceVisible ?? requireFunction(perception, 'isBlockVisible'))(active, b, 4.5);
                 if (target && target.name !== 'air' && !seen(target)) {
                     const { goals, Movements } = await pathfinderModule();
-                    active.pathfinder.setMovements(new Movements(active));
+                    active.pathfinder.setMovements(noPlacing(new Movements(active)));
                     await withDeadline(active, active.pathfinder.goto(lookAtGoal(goals, target, active.world)), 20000);
                 }
             } catch (error) {
@@ -804,7 +901,7 @@ export function createGathering(ctx) {
                 (perception.isBlockFaceVisible ?? requireFunction(perception, 'isBlockVisible'))(active, b, 4.5);
             if (target && target.name !== 'air' && !seen(target)) {
                 const { goals, Movements } = await pathfinderModule();
-                active.pathfinder.setMovements(new Movements(active));
+                active.pathfinder.setMovements(noPlacing(new Movements(active)));
                 await withDeadline(active, active.pathfinder.goto(lookAtGoal(goals, target, active.world)), 20000);
             }
         } catch (error) {
