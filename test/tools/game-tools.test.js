@@ -763,6 +763,25 @@ test('combat uses direct attack only, with LOS and ordinary reach', async () => 
     assert.deepEqual(hits, [1, 1]);
 });
 
+test('attack hits a player only when the call names that player', async () => {
+    const b = bot();
+    b.entities = { 51: { id: 51, type: 'player', username: 'Tester', position: vector(1), visible: true } };
+    const hits = [];
+    b.attack = entity => {
+        hits.push(entity.id);
+        delete b.entities[51];
+    };
+    b.lookAt = async () => {};
+    const { run } = setup({ bot: b, perception: { isEntityVisible: (_b, e) => Boolean(e?.visible) } });
+    const wrong = await run('attack', { id: 51, swings: 1 });
+    assert.equal(failureCode(wrong), 'validation');
+    assert.match(wrong.details.error, /player Tester, not a mob.*player="Tester"/);
+    assert.equal(failureCode(await run('attack', { id: 51, swings: 1, player: 'Steve' })), 'validation');
+    assert.deepEqual(hits, []);
+    assert.equal((await run('attack', { id: 51, swings: 1, player: 'tester' })).details.result.target, 'Tester');
+    assert.deepEqual(hits, [51]);
+});
+
 test('attack hands back at low health without fleeing, and stops when something else hits', async () => {
     const b = bot();
     b.entities = { 1: { id: 1, position: vector(1), visible: true } };

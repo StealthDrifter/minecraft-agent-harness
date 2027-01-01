@@ -6,7 +6,7 @@ export function createCombat(ctx) {
     const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
     add(
         'attack',
-        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.',
+        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             swings: integer(1, 100),
@@ -16,6 +16,7 @@ export function createCombat(ctx) {
             until_dead: { type: 'boolean' },
             stop_at_health: number(0, 19),
             teammate: { type: 'boolean' },
+            player: { type: 'string', maxLength: 40 },
         },
         async (a, { bot: active, signal }) => {
             const maxSwings = a.swings ?? (a.until_dead === false ? 1 : Infinity);
@@ -41,6 +42,14 @@ export function createCombat(ctx) {
                 throw failWith(
                     'validation',
                     `${mate} is your teammate, not prey or a threat. attack refuses teammates unless you pass teammate=true.`,
+                );
+            // An id copied from an older observation can name a player instead of the mob meant;
+            // a player is hit only when the call names them too.
+            const username = String(start.username ?? '');
+            if (start.type === 'player' && username.toLowerCase() !== String(a.player ?? '').toLowerCase())
+                throw failWith(
+                    'validation',
+                    `Entity ${a.id} is the player ${username || 'unknown'}, not a mob. attack hits a player only when you also pass player="${username}".`,
                 );
             const vis = e => requireFunction(perception, 'isEntityVisible')(active, e, 24);
             const face = async e => {

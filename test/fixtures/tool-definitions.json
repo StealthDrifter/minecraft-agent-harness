@@ -662,7 +662,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -699,6 +699,10 @@
           },
           "teammate": {
             "type": "boolean"
+          },
+          "player": {
+            "type": "string",
+            "maxLength": 40
           },
           "timeout_ms": {
             "type": "integer",
@@ -1777,7 +1781,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1814,6 +1818,10 @@
           },
           "teammate": {
             "type": "boolean"
+          },
+          "player": {
+            "type": "string",
+            "maxLength": 40
           },
           "timeout_ms": {
             "type": "integer",
@@ -3010,7 +3018,7 @@
     {
       "name": "attack",
       "label": "attack",
-      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked, and teammates only with teammate=true.",
+      "description": "Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3047,6 +3055,10 @@
           },
           "teammate": {
             "type": "boolean"
+          },
+          "player": {
+            "type": "string",
+            "maxLength": 40
           },
           "timeout_ms": {
             "type": "integer",
