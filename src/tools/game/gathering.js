@@ -137,6 +137,8 @@ export function createGathering(ctx) {
             // Under open sky at the start: a gather that tunnels down for stone climbs back out at the
             // end, as a player comes back up with what they dug.
             const startY = Math.floor(active.entity.position.y + 0.01);
+            const { x: ox, y: oy, z: oz } = a.near ?? active.entity.position;
+            const fromOrigin = p => Math.hypot(p.x - ox, p.y - oy, p.z - oz);
             const startedOutside = underSky(active);
             const types = gatherTypes(active.registry, a.block);
             if (!types.length) {
@@ -154,6 +156,7 @@ export function createGathering(ctx) {
             await leaveCanopy(active, signal);
             let skip = gatherSkips.get(active.username);
             if (!skip) gatherSkips.set(active.username, (skip = new Map()));
+            const failedThisCall = new Set();
             const started = Date.now(),
                 skipped = [],
                 climbs = [],
@@ -246,6 +249,7 @@ export function createGathering(ctx) {
                         b.diggable !== false &&
                         !ctx.built?.has(b.position) &&
                         (!near || dNear(b.position) <= NEAR_R) &&
+                        !failedThisCall.has(`${b.name}@${posKey(b.position)}`) &&
                         !skippedHere(skip.get(`${b.name}@${posKey(b.position)}`), now);
                     // Fell one tree at a time, as a player does: after a log, take the lowest remaining log of
                     // the same tree before walking to another, so trunks are not left hanging in the air.
@@ -258,8 +262,13 @@ export function createGathering(ctx) {
                         b.position.z === Math.floor(feet.z) &&
                         b.position.y < Math.floor(feet.y + 0.01);
                     const pick = list => list.find(b => usable(b) && !underMe(b));
+                    // Nearest to where this gather began (or to near), not to where the last block left you:
+                    // otherwise each next tree is the one just beyond the last and the call drifts away.
                     const visible = () =>
-                        requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64);
+                        requireFunction(world, 'getNearestBlocks')(active, types, 64, near ? 256 : 64)
+                            .map(b => [b, fromOrigin(b.position)])
+                            .sort((p, q) => p[1] - q[1])
+                            .map(([b]) => b);
                     let target = sameTree(active, minedAt.at(-1), types).find(usable);
                     target ??= pick(visible());
                     // Nothing in sight: try blocks hidden close by (stone under the dirt, ore behind a wall);
@@ -309,6 +318,9 @@ export function createGathering(ctx) {
                     if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
                     const { x, y, z } = target.position;
                     // Unreachable from here is not unreachable: the skip lapses once you move away or after a while.
+                    // Within one call a block that failed is not tried again: moving (even up a scaffold
+                    // built for it) would otherwise lift the skip and walk back to the same log.
+                    failedThisCall.add(`${target.name}@${posKey(target.position)}`);
                     skip.set(`${target.name}@${posKey(target.position)}`, {
                         until: now + 180000,
                         from: active.entity.position.clone(),

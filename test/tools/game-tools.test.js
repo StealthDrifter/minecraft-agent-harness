@@ -545,6 +545,68 @@ test('gather walks to a block it can see, skips failing ones (remembered across 
     assert.deepEqual(dug, [2]);
 });
 
+test('gather tries a block that failed only once per call, even after moving away from it', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => [];
+    const log = x => ({ name: 'oak_log', position: new Vec3(x, 70, 0), diggable: true, canHarvest: () => true });
+    const stuck = [log(1), log(2)];
+    b.blockAt = p => stuck.find(s => s.position.equals(p)) ?? { name: 'air', position: p };
+    b.entity.position = new Vec3(0, 64, 0);
+    const tries = [];
+    b.pathfinder.goto = async goal => {
+        tries.push(goal.x);
+        // Going after the next log leaves the bot far from where the last one failed, as walking
+        // around a tree or climbing a scaffold does.
+        b.entity.position = b.entity.position.offset(10, 0, 0);
+    };
+    b.dig = async () => assert.fail('neither log was ever in reach');
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => stuck },
+        perception: { isBlockVisible: () => false },
+    });
+    const out = await run('gather', { block: 'oak_log', count: 3 });
+    assert.equal(out.isError, true);
+    assert.deepEqual(tries, [1, 2], 'each stuck log was walked to once');
+    assert.match(out.details.error, /Tried 2 block\(s\)/);
+});
+test('gather takes the next block nearest to where it started, so it does not drift away tree by tree', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    let held = [];
+    const dug = [];
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => held;
+    b.entity.position = new Vec3(0, 64, 0);
+    const log = x => ({ name: 'oak_log', position: new Vec3(x, 64, 0), diggable: true, canHarvest: () => true });
+    const live = new Map([3, -5, 8].map(x => [x, log(x)]));
+    b.blockAt = p => (p.y === 64 && p.z === 0 && live.get(p.x)) || { name: 'air', position: p };
+    b.pathfinder.goto = async goal => {
+        if (goal.pos) b.entity.position = new Vec3(goal.pos.x + 0.5, 64, 1.5);
+    };
+    b.dig = async block => {
+        dug.push(block.position.x);
+        live.delete(block.position.x);
+        // Mining a tree leaves you where the tree stood.
+        b.entity.position = new Vec3(block.position.x + 0.5, 64, 1.5);
+        held = [{ name: 'oak_log', count: dug.length }];
+    };
+    const me = () => b.entity.position;
+    const { run } = setup({
+        bot: b,
+        world: {
+            getNearestBlocks: () =>
+                [...live.values()].sort((p, q) => p.position.distanceTo(me()) - q.position.distanceTo(me())),
+        },
+        perception: { isBlockVisible: () => true },
+    });
+    const out = await run('gather', { block: 'oak_log', count: 2 });
+    assert.ok(!out.isError, out.content[0].text);
+    // From the log at 3 the one at 8 is nearer, but -5 is nearer to where the gather began.
+    assert.deepEqual(dug, [3, -5]);
+});
 test('gather fells one tree at a time: the rest of the trunk before the next tree', async () => {
     const { createRequire } = await import('node:module');
     const b = bot();
