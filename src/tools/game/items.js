@@ -219,7 +219,24 @@ export function createItems(ctx) {
                     : lying
                       ? `${tossed} still on the ground near ${a.to}; they can walk over it to pick it up`
                       : `picked up (${a.to} was the nearest player)`;
-            } else if (back) out.note = `${back} landed back in your inventory`;
+            } else {
+                if (back) out.note = `${back} landed back in your inventory`;
+                // Dropped items sit on the ground until someone walks over them; say where, and who is how far
+                // from them, so "dropped" is not read as "handed over".
+                if (lying) {
+                    out.lyingNear = { x: Math.round(dropAt.x), y: Math.round(dropAt.y), z: Math.round(dropAt.z) };
+                    const others = Object.values(active.players ?? {})
+                        .filter(p => p?.entity && p.username !== active.username)
+                        .map(p => ({
+                            name: p.username,
+                            distance: Math.round(p.entity.position.distanceTo(dropAt) * 10) / 10,
+                        }))
+                        .filter(p => p.distance <= 16)
+                        .sort((p, q) => p.distance - q.distance)
+                        .slice(0, 3);
+                    if (others.length) out.playersNearTheItems = others;
+                }
+            }
             return out;
         },
         { ...body, required: ['item'] },

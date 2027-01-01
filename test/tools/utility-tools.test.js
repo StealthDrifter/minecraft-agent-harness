@@ -407,6 +407,23 @@ test('drop_item tosses, backs away, and reports items that come back', async () 
     assert.match(r2.details.result.note, /landed back/);
 });
 
+test('drop_item without to says where the items lie and which players are how far from them', async () => {
+    const tester = { username: 'Tester', entity: { position: new Vec3(4.5, -59, 0.5) } };
+    const w = makeWorld([], { stick: 5 }, { players: { Tester: tester } });
+    const toss = w.b.toss;
+    w.b.toss = async (...args) => {
+        await toss(...args);
+        w.b.entities[99] = {
+            name: 'item',
+            position: new Vec3(0.6, -60, 1.2),
+            getDroppedItem: () => ({ name: 'stick' }),
+        };
+    };
+    const r = await w.run('drop_item', { item: 'stick', count: 5 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details));
+    assert.deepEqual(r.details.result.lyingNear, { x: 1, y: -60, z: 1 });
+    assert.deepEqual(r.details.result.playersNearTheItems, [{ name: 'Tester', distance: 4.1 }]);
+});
 test('drop_item to: unknown player fails without dropping; nearby player gets a give', async () => {
     const w = makeWorld([], { stick: 3 });
     const r = await w.run('drop_item', { item: 'stick', count: 3, to: 'Ada' });
