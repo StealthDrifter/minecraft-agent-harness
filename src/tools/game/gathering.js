@@ -596,6 +596,7 @@ export function createGathering(ctx) {
     // planks or logs you carry, as a player pillars up. Returns the scaffold cells, or null.
     async function climbToward(active, pos, signal, Movements) {
         const { tower, walkTo, scaffoldName, passable, solidSupport } = ctx;
+        const leafy = b => /_leaves$/.test(b?.name ?? '') && !ctx.built?.has(b.position);
         if (![tower, walkTo, scaffoldName, passable, solidSupport].every(f => typeof f === 'function')) return null;
         const feet = active.entity.position;
         if (pos.y - Math.floor(feet.y + 0.01) < 3) return null;
@@ -609,28 +610,51 @@ export function createGathering(ctx) {
                     z = pos.z + dz;
                 // Under the log your head must stay below it; beside it you can stand a level higher.
                 const standY = dx === 0 && dz === 0 ? pos.y - 2 : pos.y - 1;
-                let g = standY - 1;
-                while (g > standY - 10 && passable(at(active, x, g, z))) g--;
-                if (!solidSupport(at(active, x, g, z))) continue;
-                let clear = true;
-                for (let y = g + 1; y <= standY + 1 && clear; y++) if (!passable(at(active, x, y, z))) clear = false;
-                const height = standY - (g + 1);
-                if (!clear || height < 1 || height > Math.min(have, 8)) continue;
-                options.push({
-                    base: { x, y: g + 1, z },
-                    stand: { x, y: standY, z },
-                    height,
-                    move: Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z),
-                });
+                // Start from the first solid block below, or from the ground under any canopy there.
+                const grounds = new Set();
+                for (const through of [passable, b => passable(b) || leafy(b)]) {
+                    let g = standY - 1;
+                    while (g > standY - 10 && through(at(active, x, g, z))) g--;
+                    if (solidSupport(at(active, x, g, z))) grounds.add(g);
+                }
+                for (const g of grounds) {
+                    // Room to stand at the foot of the tower; above that, leaves are cut on the way up.
+                    let clear = passable(at(active, x, g + 1, z)) && passable(at(active, x, g + 2, z)),
+                        leaves = 0;
+                    for (let y = g + 3; y <= standY + 1 && clear; y++) {
+                        const b = at(active, x, y, z);
+                        if (passable(b)) continue;
+                        if (leafy(b)) leaves++;
+                        else clear = false;
+                    }
+                    const height = standY - (g + 1);
+                    if (!clear || height < 1 || height > Math.min(have, 8)) continue;
+                    options.push({
+                        base: { x, y: g + 1, z },
+                        stand: { x, y: standY, z },
+                        height,
+                        leaves,
+                        move: Math.hypot(x + 0.5 - feet.x, g + 1 - feet.y, z + 0.5 - feet.z),
+                    });
+                }
             }
-        options.sort((p, q) => p.height - q.height || p.move - q.move);
+        // Cheapest first: levels to build, leaves to cut, and how far the foot is above or below you
+        // (a foot on top of the canopy is rarely one you can walk to).
+        const cost = o => o.height + o.leaves + 2 * Math.abs(o.base.y - Math.floor(feet.y + 0.01));
+        options.sort((p, q) => cost(p) - cost(q) || p.move - q.move);
         const moves = noPlacing(guardBuiltBlocks(active, new Movements(active)));
-        for (const o of options.slice(0, 3)) {
+        for (const o of options.slice(0, 4)) {
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
             const cells = [];
             try {
                 await walkTo(active, { stand: o.base }, moves, signal);
-                await tower(active, { stand: o.stand, height: o.height, scaffold: scaf }, signal, cells);
+                for (let level = 0; level < o.height; level++) {
+                    // The cell your head rises into on this jump.
+                    const y = Math.floor(active.entity.position.y + 0.01) + 2;
+                    const b = at(active, o.stand.x, y, o.stand.z);
+                    if (b && leafy(b)) await untilAbort(active.dig(b, true), signal);
+                    await tower(active, { stand: o.stand, height: 1, scaffold: scaf }, signal, cells);
+                }
                 return cells;
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
