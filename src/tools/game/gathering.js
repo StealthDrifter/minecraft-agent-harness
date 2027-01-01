@@ -171,6 +171,38 @@ export function createGathering(ctx) {
             const NEAR_R = a.near?.radius ?? 24,
                 near = a.near;
             const dNear = p => Math.hypot(p.x - near.x, p.y - near.y, p.z - near.z);
+            // Only blocks in view from where you stand are candidates. Asked to clear an area, look again from
+            // a few spots inside it (its middle, then around it) before calling it done, as a player walks
+            // around the area rather than judging it from one corner.
+            const lookouts = near
+                ? [
+                      [near.x, near.z],
+                      ...[0, 1, 2, 3, 4, 5, 6, 7].map(k => [
+                          Math.round(near.x + Math.cos((k * Math.PI) / 4) * NEAR_R * 0.6),
+                          Math.round(near.z + Math.sin((k * Math.PI) / 4) * NEAR_R * 0.6),
+                      ]),
+                  ]
+                : [];
+            const lookedFrom = [];
+            const lookAgain = async () => {
+                const spread = Math.max(6, NEAR_R * 0.4);
+                const here = active.entity.position;
+                const seen = [...lookedFrom, [here.x, here.z]];
+                const spot = lookouts.find(([x, z]) => seen.every(([sx, sz]) => Math.hypot(x - sx, z - sz) > spread));
+                if (!spot || lookedFrom.length >= 6) return false;
+                lookedFrom.push(spot);
+                try {
+                    active.pathfinder.setMovements(noPlacing(guardBuiltBlocks(active, new Movements(active))));
+                    await withDeadline(
+                        active,
+                        active.pathfinder.goto(new goals.GoalNearXZ(spot[0], spot[1], 3)),
+                        20000,
+                    );
+                } catch {
+                    if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                }
+                return true;
+            };
             try {
                 if (near && dNear(active.entity.position) > 16) {
                     const watch = stallWatch(active),
@@ -234,6 +266,7 @@ export function createGathering(ctx) {
                     // the pathfinder digs through natural terrain to get a view of them.
                     if (!target) target = pick(hiddenNearby(active, types));
                     if (!target) target = visible().find(usable) ?? hiddenNearby(active, types).find(usable);
+                    if (!target && near && Date.now() < stopAt - 15000 && (await lookAgain())) continue;
                     if (!target) break;
                     const blockStop = new AbortController();
                     const forward = () => blockStop.abort(signal.reason);
@@ -316,7 +349,7 @@ export function createGathering(ctx) {
                 if (near)
                     throw failWith(
                         'not_found',
-                        `No reachable ${a.block} within ${NEAR_R} blocks of ${near.x},${near.y},${near.z} (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}). It may be gone, out of view or buried.${skipNote}` +
+                        `No reachable ${a.block} within ${NEAR_R} blocks of ${near.x},${near.y},${near.z} (you are at ${Math.round(p.x)},${Math.round(p.y)},${Math.round(p.z)}${lookedFrom.length ? `; also looked from ${lookedFrom.length} other spot${lookedFrom.length === 1 ? '' : 's'} in the area` : ''}). It may be gone, out of view or buried.${skipNote}` +
                             (far
                                 ? ` Nearest ${far.name} you can see is at ${far.position.x},${far.position.y},${far.position.z} (${Math.round(p.distanceTo(far.position))} blocks away).`
                                 : ''),
@@ -356,6 +389,8 @@ export function createGathering(ctx) {
                     ms: Math.max(1000, Math.min(10000, (deadline ?? Infinity) - Date.now() - 4000)),
                 });
             let climbedBack = null;
+            // Walking downhill also lowers y; only call it depth when the bot is not out on the ground.
+            let onGround = false;
             const nowY = Math.floor(active.entity.position.y + 0.01);
             const left = (deadline ?? Date.now() + 120000) - Date.now();
             if (startedOutside && nowY < startY - 3 && !signal?.aborted && left > 20000 && ctx.toSurface) {
@@ -363,6 +398,7 @@ export function createGathering(ctx) {
                     await settleInventory(active);
                     const beforeClimb = counts();
                     const up = await ctx.toSurface(active, signal, Math.min(45000, left - 12000));
+                    if (up?.alreadyAtSurface) onGround = true;
                     if (up && !up.alreadyAtSurface) {
                         climbedBack = { from: up.from, to: up.position };
                         await settleInventory(active);
@@ -399,8 +435,9 @@ export function createGathering(ctx) {
                 ),
                 ...(skipped.length ? { skipped: skipped.slice(0, 5) } : {}),
                 ...(climbs.length ? { scaffoldClimbs: climbs.slice(0, 5) } : {}),
+                ...(lookedFrom.length ? { walkedToLookFrom: lookedFrom.map(([x, z]) => ({ x, z })) } : {}),
                 ...(climbedBack ? { climbedBackToSurface: climbedBack } : {}),
-                ...(!climbedBack && nowY < startY - 3
+                ...(!climbedBack && !onGround && nowY < startY - 3 && !underSky(active)
                     ? {
                           depthNote: `You are now at y=${Math.floor(active.entity.position.y)}, ${startY - Math.floor(active.entity.position.y)} blocks below where this gather started.`,
                       }

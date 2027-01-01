@@ -2,6 +2,12 @@ import { abortError, failWith } from './failures.js';
 import { requireFunction } from './runtime.js';
 import { integer, number } from './schema.js';
 
+function targetHere(a, active) {
+    const e = active?.entities?.[a.id];
+    if (!e || e.isValid === false)
+        throw failWith('not_found', `Entity ${a.id} is not here (gone, killed or despawned).`);
+}
+
 export function createCombat(ctx) {
     const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
     add(
@@ -25,8 +31,7 @@ export function createCombat(ctx) {
                 maxDist = a.max_distance ?? 16;
             const until = Date.now() + (a.seconds ?? 20) * 1000;
             const start = active.entities[a.id];
-            if (!start || start.isValid === false)
-                throw failWith('not_found', `Entity ${a.id} is not here (gone, killed or despawned).`);
+            targetHere(a, active);
             if (start === active.entity || a.id === active.entity?.id)
                 throw failWith('validation', `Entity ${a.id} is you.`);
             // Hitting an item, orb, arrow or vehicle gets you kicked from the server.
@@ -184,7 +189,7 @@ export function createCombat(ctx) {
             active.emit?.('pi_tool_result', 'attack', result);
             return result;
         },
-        { ...body, required: ['id'] },
+        { ...body, required: ['id'], precheck: targetHere },
     );
     add(
         'flee',

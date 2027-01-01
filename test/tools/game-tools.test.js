@@ -669,6 +669,42 @@ test('gather near walks to the spot first and only mines blocks around it', asyn
     assert.ok(live.has(3));
 });
 
+test('gather near walks to other spots in the area when nothing is in view from where it stands', async () => {
+    const { createRequire } = await import('node:module');
+    const b = bot();
+    let held = [];
+    const dug = [],
+        lookouts = [];
+    b.registry = createRequire(import.meta.url)('minecraft-data')('1.21.6');
+    b.inventory.items = () => held;
+    b.entity.position = new Vec3(0, 64, 0);
+    const live = new Map([
+        ['11,3', { name: 'oak_log', position: new Vec3(11, 64, 3), diggable: true, canHarvest: () => true }],
+    ]);
+    b.blockAt = p => live.get(`${p.x},${p.z}`) ?? { name: 'air', position: p };
+    b.pathfinder.goto = async goal => {
+        if (goal.constructor.name !== 'GoalNearXZ') return;
+        lookouts.push([goal.x, goal.z]);
+        b.entity.position = new Vec3(goal.x, 64, goal.z);
+    };
+    b.dig = async block => {
+        dug.push(`${block.position.x},${block.position.z}`);
+        live.delete(`${block.position.x},${block.position.z}`);
+        held = [{ name: 'oak_log', count: dug.length }];
+    };
+    const me = () => b.entity.position;
+    const near = p => p.position.distanceTo(me()) < 6;
+    const { run } = setup({
+        bot: b,
+        world: { getNearestBlocks: () => [...live.values()].filter(near) },
+        perception: { isBlockVisible: (_, x) => near(x) },
+    });
+    const out = await run('gather', { block: 'oak_log', count: 1, near: { x: 0, y: 64, z: 0, radius: 20 } });
+    assert.ok(!out.isError, out.content[0].text);
+    assert.deepEqual(dug, ['11,3']);
+    assert.deepEqual(lookouts, [[12, 0]], 'walked to a lookout in the area, not beyond it');
+    assert.deepEqual(out.details.result.walkedToLookFrom, [{ x: 12, z: 0 }]);
+});
 test('gather near with nothing there says so and names the spot', async () => {
     const b = bot();
     b.entity.position = new Vec3(0, 64, 0);
@@ -1626,6 +1662,16 @@ test('work waits for a running reflex to get clear; fight-or-flight choices do n
     const r = await work;
     assert.deepEqual(order, ['equip', 'work']);
     assert.match(r.details.log, /Waited \d+ s for your reflexes/);
+});
+test('an attack on a target that is already gone fails without cancelling a running reflex', async () => {
+    const { b, run } = setup();
+    const emitted = [];
+    b.emit = ev => emitted.push(ev);
+    b.entities = {};
+    const r = await run('attack', { id: 1689 });
+    assert.equal(r.isError, true);
+    assert.match(r.details.error, /Entity 1689 is not here/);
+    assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
 });
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();

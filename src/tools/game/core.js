@@ -35,7 +35,7 @@ export function createCore(ctx) {
             ? ` (You have now made this exact call ${times} times and it failed the same way each time; repeating it will not change the result. Change the arguments or do something else.)`
             : '';
     };
-    const add = (toolName, description, properties, fn, { body = false, required } = {}) => {
+    const add = (toolName, description, properties, fn, { body = false, required, precheck } = {}) => {
         const parameters = object(properties, required);
         if (body) parameters.properties.timeout_ms = integer(1, 120000);
         tools.push({
@@ -49,6 +49,9 @@ export function createCore(ctx) {
                     validate(parameters, args);
                     code = 'unknown';
                     if (signal?.aborted) throw abortError('Tool cancelled');
+                    // A call that is going to fail at once (its target is already gone) must not cancel a
+                    // running reflex on its way to failing: check it before anything is handed over.
+                    precheck?.(args, bot);
                     let reflexWait = 0;
                     const invoke = async context => {
                         if (body) context.bot.output = '';
