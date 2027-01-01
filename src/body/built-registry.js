@@ -93,12 +93,22 @@ export function createBuiltRegistry(file, { agent = '' } = {}) {
             const m = main.map(i => pts[i]);
             const span = i => [Math.min(...m.map(p => p[i])), Math.max(...m.map(p => p[i]))];
             const [x, y, z] = [span(0), span(1), span(2)];
+            // Blocks teammates placed inside the same extent: a shared build counted from one builder's
+            // blocks alone looks unfinished when others filled the rest.
+            const others = {};
+            for (const [at, by] of placed) {
+                if (by === who) continue;
+                const [px, py, pz] = at.split(',').map(Number);
+                if (px >= x[0] && px <= x[1] && py >= y[0] && py <= y[1] && pz >= z[0] && pz <= z[1])
+                    others[by || 'unknown'] = (others[by || 'unknown'] ?? 0) + 1;
+            }
             return {
                 blocks: pts.length,
                 from: { x: x[0], y: y[0], z: z[0] },
                 to: { x: x[1], y: y[1], z: z[1] },
                 size: { x: x[1] - x[0] + 1, y: y[1] - y[0] + 1, z: z[1] - z[0] + 1 },
                 ...(m.length < pts.length ? { inThatArea: m.length, scatteredElsewhere: pts.length - m.length } : {}),
+                ...(Object.keys(others).length ? { placedByOthersInThatArea: others } : {}),
                 // How many of those blocks sit at each height, so a builder can see a layer that is short.
                 ...(layers && y[1] - y[0] < 16
                     ? {

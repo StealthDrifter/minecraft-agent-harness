@@ -76,3 +76,20 @@ test('your own area counts blocks per layer, so a short wall layer shows', () =>
     assert.deepEqual(ada.areaOf('Ada', { layers: true }).blocksPerLayer, { y68: 8, y69: 2, y70: 9 });
     assert.equal(ada.areaOf('Ada').blocksPerLayer, undefined);
 });
+test('a shared build shows the blocks teammates placed inside your area', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'built-')), 'placed-blocks.jsonl');
+    const ada = createBuiltRegistry(file, { agent: 'Ada' });
+    const bram = createBuiltRegistry(file, { agent: 'Bram' });
+    const cleo = createBuiltRegistry(file, { agent: 'Cleo' });
+    // Run 138: a 5x5 floor, 23 cells by Ada and one each by Bram and Cleo; Ada's own count read as 2 missing.
+    for (let x = 5; x <= 9; x++)
+        for (let z = 5; z <= 9; z++) {
+            const who = x === 9 && z === 5 ? cleo : x === 8 && z === 8 ? bram : ada;
+            who.add({ x, y: 67, z }, 'cobblestone');
+        }
+    bram.add({ x: -8, y: 67, z: 9 }, 'crafting_table');
+    const area = ada.areaOf('Ada');
+    assert.equal(area.blocks, 23);
+    assert.deepEqual(area.placedByOthersInThatArea, { Cleo: 1, Bram: 1 });
+    assert.equal(bram.areaOf('Bram').placedByOthersInThatArea, undefined, 'none of the others are inside his own');
+});
