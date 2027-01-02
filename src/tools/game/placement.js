@@ -302,8 +302,9 @@ export function createPlacement(ctx) {
                 counts.set(i.name, (counts.get(i.name) ?? 0) + i.count);
         // Dirt or rubble when there is enough for a real tower; otherwise whatever you carry most of
         // (3 dirt and 59 planks means a planks tower, not a 3-block one).
-        // Logs only when nothing else is carried (cutting trees, before any planks are made).
-        if (!counts.size)
+        // Logs only when too little else is carried for a tower (cutting trees, before any planks are made):
+        // 1 dirt and 40 logs means a log tower, not no tower (r194: "fewer than 3 blocks" while carrying logs).
+        if (Math.max(0, ...counts.values()) < 4)
             for (const i of active.inventory?.items?.() ?? [])
                 if (/_log$/.test(i.name)) counts.set(i.name, (counts.get(i.name) ?? 0) + i.count);
         const plenty = SCAFFOLD_PREFS.find(n => (counts.get(n) ?? 0) >= 8);

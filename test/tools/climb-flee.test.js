@@ -406,8 +406,8 @@ test('flee climbs when a zombie keeps landing hits while it runs', async () => {
     };
     b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(2, 64, 0.5) };
     b.pi_lastAttacker = 9;
-    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 300);
-    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 700);
+    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 2200);
+    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 2600);
     const r = await run(b, 'flee', { seconds: 10 });
     assert.equal(r.pillared?.height, 3, JSON.stringify(r));
     assert.match(r.reason ?? '', /keeps pace/);
@@ -480,4 +480,23 @@ test('flee walls off with logs when that is all you carry', async () => {
     const r = await run(b, 'flee', { seconds: 5 });
     assert.deepEqual(placed, ['1,64,0', '1,65,0']);
     assert.equal(r.walled.block, 'birch_log');
+});
+
+test('flee climbs on logs when it carries only one dirt besides them', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    const inv = [
+        { name: 'dirt', count: 1 },
+        { name: 'oak_log', count: 40 },
+    ];
+    b.inventory.items = () => inv;
+    b.inventory.findInventoryItem = n => inv.find(i => i.name === n) ?? null;
+    b.pathfinder.setGoal = () => {};
+    b.on = (ev, fn) => {
+        if (ev === 'path_update') setTimeout(() => fn({ status: 'noPath', path: [] }), 10);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.5, 64, 0.5) };
+    b.entities[10] = { id: 10, name: 'zombie', type: 'hostile', position: new Vec3(-0.5, 64, 1.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 4 });
+    assert.doesNotMatch(r.pillarFailed ?? '', /fewer than 3 blocks/, JSON.stringify(r));
 });

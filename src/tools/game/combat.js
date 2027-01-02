@@ -536,7 +536,9 @@ export function createCombat(ctx) {
                         stoppedBecause = 'cornered';
                         break;
                     }
-                    if (wall && meleeHits.filter(t => Date.now() - t < 5000).length >= 2) {
+                    // Hits in the first 2 s come before the sprint gets going and say nothing about pace (r194: flee
+                    // gave up at 1.5 s and the agent stood and died).
+                    if (wall && meleeHits.filter(t => t - t0 > 2000 && Date.now() - t < 5000).length >= 2) {
                         cornered = true;
                         wallNote = 'still being hit while running: it keeps pace';
                         stoppedBecause = 'cornered';
@@ -622,6 +624,7 @@ export function createCombat(ctx) {
                 dugIn = await ctx
                     .digIn(active, signal, { sealFromDrops: true })
                     .catch(error => ({ sheltered: false, why: String(error?.message ?? error).slice(0, 200) }));
+            if (dugIn) phase('dig', { ok: Boolean(dugIn.sheltered), why: dugIn.why ?? null });
             const ts = threats();
             const now = nearest(ts);
             const t = live(target.id);
