@@ -611,6 +611,34 @@ test('place_box leaves cells holding logs alone and refuses a box that is mostly
     assert.equal(failureCode(bad), 'occupied_target');
     assert.match(bad.content[0].text, /clear site/);
 });
+test('a roof over walls that stop short says to finish the walls, not to move down', async () => {
+    // Walls round 0..4 x 0..4 from y=-60 to y=-58, with the top layer missing along x=0.
+    const wall = [];
+    for (let x = 0; x <= 4; x++)
+        for (let z = 0; z <= 4; z++)
+            for (let y = -60; y <= -58; y++)
+                if ((x === 0 || x === 4 || z === 0 || z === 4) && !(x === 0 && y === -58))
+                    wall.push([x, y, z, 'oak_planks']);
+    const ours = new Set(wall.map(([x, y, z]) => `${x},${y},${z}`));
+    const built = { has: p => ours.has(`${p.x},${p.y},${p.z}`), builder: () => 'Ada' };
+    const w = makeWorld([...floor, ...wall], { at: [2.5, -60, -3.5], built, path: () => 'noPath' });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 64, slot: 36 }];
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -57,
+        z1: 0,
+        x2: 4,
+        y2: -57,
+        z2: 4,
+        shape: 'solid',
+    });
+    const text = r.content[0].text;
+    assert.doesNotMatch(text, /Use y1=/);
+    assert.match(text, /layer under this box is not finished/);
+    assert.match(text, /0,-58,/);
+});
+
 test('place_box over open air says where the ground under the box is', async () => {
     const w = makeWorld(floor, { at: [-5.5, -60, -5.5] });
     const r = await w.run('place_box', {

@@ -1101,7 +1101,29 @@ export function createBuilding(ctx) {
                             break;
                         }
                     }
-                if (heights.length) {
+                // A roof or upper floor over something built: the trouble is the unfinished layer under it,
+                // not the ground (r174: a roof over walls that stopped short was told to move to y=70).
+                const ring = [];
+                let builtBelow = 0;
+                for (let x = x0; x <= x1; x++)
+                    for (let z = z0; z <= z1; z++) {
+                        const b = at(active, x, y0 - 1, z);
+                        if (b && ctx.built?.has?.(b.position)) builtBelow++;
+                        else if ((x === x0 || x === x1 || z === z0 || z === z1) && b && !solidSupport(b))
+                            ring.push({ x, y: y0 - 1, z });
+                    }
+                if (builtBelow && ring.length) {
+                    ground = {
+                        unfinishedBelow: ring.length,
+                        unfinishedBelowAt: ring.slice(0, 4),
+                        hint: `The layer under this box is not finished: ${ring.length} cell(s) around its edge at y=${y0 - 1} are empty (e.g. ${ring
+                            .slice(0, 3)
+                            .map(cellKey)
+                            .join(
+                                '; ',
+                            )}), so parts of y1=${y0} have nothing to rest on. Finish the walls below first (call place_box for them again), then this.`,
+                    };
+                } else if (heights.length) {
                     const lo = Math.min(...heights),
                         hi = Math.max(...heights);
                     ground = {
