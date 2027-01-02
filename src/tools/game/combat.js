@@ -29,7 +29,10 @@ export function createCombat(ctx) {
     const attackCanStart = (a, active) => {
         fightCanStart(a, active);
         const e = active.entities[a.id];
-        if (e !== active.entity && !requireFunction(perception, 'isEntityVisible')(active, e, 24))
+        // Something within a few blocks can be hitting you around a corner or through leaves that block the
+        // sight line (r163: a zombie at 1.75 blocks was refused); let the fight start and its own checks decide.
+        const close = e?.position && active.entity?.position && e.position.distanceTo(active.entity.position) <= 4;
+        if (e !== active.entity && !close && !requireFunction(perception, 'isEntityVisible')(active, e, 24))
             throw failWith(
                 'not_visible_or_range',
                 `Entity ${a.id} is not visible within 24 blocks; get closer or look around first. Anything you were already doing was left running.`,
@@ -81,7 +84,11 @@ export function createCombat(ctx) {
                     'validation',
                     `Entity ${a.id} is the player ${username || 'unknown'}, not a mob. attack hits a player only when you also pass player="${username}".`,
                 );
-            const vis = e => requireFunction(perception, 'isEntityVisible')(active, e, 24);
+            // Within a few blocks a target counts as in view even when every sight line is blocked (a corner,
+            // leaves): it can hit you from there and the server takes a hit back by reach, not sight.
+            const vis = e =>
+                e.position.distanceTo(active.entity.position) <= 4 ||
+                requireFunction(perception, 'isEntityVisible')(active, e, 24);
             const face = async e => {
                 if (e.position.distanceTo(active.entity.position) <= 24)
                     await active.lookAt(e.position.offset(0, (e.height ?? 1.8) * 0.6, 0), true);

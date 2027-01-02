@@ -865,7 +865,8 @@ test('combat uses direct attack only, with LOS and ordinary reach', async () => 
     const b = bot();
     b.entities = {
         1: { id: 1, position: vector(1), visible: true },
-        2: { id: 2, position: vector(2), visible: false },
+        // Out of sight and beyond melee range (within 4 blocks a fight may start without a sight line).
+        2: { id: 2, position: vector(6), visible: false },
     };
     const hits = [];
     b.attack = entity => {
@@ -1789,6 +1790,16 @@ test('an attack on a target out of sight fails without cancelling a running refl
     assert.equal(r.isError, true);
     assert.match(r.details.error, /not visible within 24 blocks/);
     assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
+});
+test('an attack on something within melee range starts even when no sight line to it is found', async () => {
+    const b = bot();
+    const emitted = [];
+    b.emit = ev => emitted.push(ev);
+    b.entities = { 1975: { id: 1975, name: 'zombie', type: 'hostile', position: vector(1.75), visible: false } };
+    b.lookAt = async () => {};
+    const { run } = setup({ bot: b, perception: { isEntityVisible: (_b, e) => Boolean(e?.visible) } });
+    const r = await run('attack', { id: 1975, seconds: 1 });
+    assert.doesNotMatch(JSON.stringify(r.details), /not visible within 24 blocks/);
 });
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();
