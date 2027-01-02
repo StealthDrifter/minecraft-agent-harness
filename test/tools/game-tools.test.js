@@ -1801,6 +1801,23 @@ test('an attack on something within melee range starts even when no sight line t
     const r = await run('attack', { id: 1975, seconds: 1 });
     assert.doesNotMatch(JSON.stringify(r.details), /not visible within 24 blocks/);
 });
+test('an attack that is being lost stops early and says so, before health runs low', async () => {
+    const b = bot();
+    b.health = 20;
+    const z = { id: 7, name: 'zombie', type: 'hostile', position: vector(1.75), health: 20 };
+    b.entities = { 7: z };
+    b.lookAt = async () => {};
+    // Each swing lands 1 damage and the zombie lands 3 back.
+    b.attack = () => {
+        z.health -= 1;
+        b.health -= 3;
+    };
+    const { run } = setup({ bot: b, perception: { isEntityVisible: () => true } });
+    const r = await run('attack', { id: 7, seconds: 20 });
+    const res = r.details.result ?? r.details;
+    assert.equal(res.stoppedBecause, 'losing', JSON.stringify(res));
+    assert.ok(b.health > 6, `stopped at ${b.health}, above the low-health stop`);
+});
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();
     const listeners = {};

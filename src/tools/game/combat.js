@@ -40,7 +40,7 @@ export function createCombat(ctx) {
     };
     add(
         'attack',
-        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.',
+        'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health), and earlier once you are losing: you have lost 6 or more health and a larger share of yours than it has of its own (stoppedBecause losing); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             swings: integer(1, 100),
@@ -126,6 +126,11 @@ export function createCombat(ctx) {
             active.pi_attackTargetId = a.id;
             active.pi_attackStop = null;
             active.pi_attackAlsoHitBy = null;
+            // Health at the start, for telling a fight you are losing (r178: a bare-handed fight with a zombie
+            // ran from 20 to 5.5 health while it went from 20 to 9.7, and the agent died running at 5.5).
+            const hpOf = e => (e ? (e.health ?? e.metadata?.[9]) : null);
+            const myStart = active.health;
+            const foeStart = hpOf(start);
             try {
                 while (!signal?.aborted && Date.now() < until) {
                     if (active.pi_attackStop) {
@@ -143,6 +148,18 @@ export function createCombat(ctx) {
                     }
                     if (stopAt > 0 && active.health <= stopAt && active.health > 0) {
                         outcome = 'low_health';
+                        break;
+                    }
+                    const foeNow = hpOf(e);
+                    if (
+                        stopAt > 0 &&
+                        typeof foeStart === 'number' &&
+                        foeStart > 0 &&
+                        typeof foeNow === 'number' &&
+                        myStart - active.health >= 6 &&
+                        (myStart - active.health) / myStart > (foeStart - foeNow) / foeStart
+                    ) {
+                        outcome = 'losing';
                         break;
                     }
                     let seen = vis(e);
