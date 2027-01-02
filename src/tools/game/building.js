@@ -108,9 +108,19 @@ export function createBuilding(ctx) {
             const inWay = [a.y, a.y + 1]
                 .map(y => at(active, a.x, y, a.z))
                 .filter(b => b && !replaceable.includes(b.name) && ctx.built?.has?.(b.position));
+            // Any open face of a wall block can be dug, as break_block does; reachBlock alone asks for more.
+            const faceSeen = blk =>
+                (perception.isBlockFaceVisible ?? requireFunction(perception, 'isBlockVisible'))(active, blk, 4.5);
             for (const b of inWay) {
                 try {
-                    const r = await reachBlock(active, b, signal);
+                    let r = b;
+                    if (!faceSeen(b))
+                        try {
+                            r = await reachBlock(active, b, signal);
+                        } catch (error) {
+                            r = at(active, b.position.x, b.position.y, b.position.z) ?? b;
+                            if (signal?.aborted || !faceSeen(r)) throw error;
+                        }
                     await untilAbort(active.dig(r, true), signal);
                 } catch (error) {
                     if (signal?.aborted || error?.name === 'AbortError') throw error;
