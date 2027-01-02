@@ -329,6 +329,14 @@ export function createCombat(ctx) {
                     r?.status === 'noPath' || (r?.status !== 'success' && r?.status !== 'partial' && !r?.path?.length);
             };
             active.on?.('path_update', onPath);
+            // Melee hits taken while running: a mob that keeps landing them is keeping pace.
+            const meleeHits = [];
+            const onHit = h => {
+                const by = active.entities?.[h?.id];
+                if (h?.id != null && !RANGED.test(by?.name ?? '') && (h.distance ?? 99) <= 4.5)
+                    meleeHits.push(Date.now());
+            };
+            active.on?.('pi_hit', onHit);
             const open = (x, y, z) => {
                 const b = active.blockAt?.(new (me().constructor)(x, y, z));
                 return (
@@ -450,9 +458,16 @@ export function createCombat(ctx) {
                     fy = Math.floor(p.y + 0.01),
                     fz = Math.floor(p.z);
                 const V = p.constructor;
-                for (const dy of [2, 3, 4])
-                    if (!passable(active.blockAt?.(new V(fx, fy + dy, fz))))
-                        return { ok: false, why: 'no head room above' };
+                for (const dy of [2, 3, 4]) {
+                    const above = active.blockAt?.(new V(fx, fy + dy, fz));
+                    if (passable(above)) continue;
+                    // Under a tree: leaves break in a moment, as a player would punch through them.
+                    if (/_leaves$/.test(above?.name ?? '') && typeof active.dig === 'function') {
+                        await active.dig(above, true);
+                        continue;
+                    }
+                    return { ok: false, why: 'no head room above' };
+                }
                 const cells = [];
                 await tower(active, { stand: { x: fx, y: fy, z: fz }, height: 3, scaffold: name }, signal, cells);
                 return { ok: true, height: cells.length, standingAt: { x: fx, y: fy + 3, z: fz }, block: name };
@@ -491,6 +506,12 @@ export function createCombat(ctx) {
                     if (wall && crowd.length >= 2 && Date.now() - lastGain > 1000) {
                         cornered = true;
                         wallNote = `surrounded by ${crowd.length} at arm's length`;
+                        stoppedBecause = 'cornered';
+                        break;
+                    }
+                    if (wall && meleeHits.filter(t => Date.now() - t < 5000).length >= 2) {
+                        cornered = true;
+                        wallNote = 'still being hit while running: it keeps pace';
                         stoppedBecause = 'cornered';
                         break;
                     }
@@ -543,6 +564,7 @@ export function createCombat(ctx) {
                 stopPath();
                 signal?.removeEventListener('abort', stopPath);
                 active.removeListener?.('path_update', onPath);
+                active.removeListener?.('pi_hit', onHit);
             }
             // Pinned, or walled off from one attacker with others still at arm's length: climb three blocks on
             // blocks from the inventory, where a mob on the ground cannot reach you (as a player would). Three high:

@@ -8,8 +8,9 @@ export function reflexChoice({ health, hostilesNear, armed, ranged = false }) {
     if (ranged) return 'flee';
     if (!(health > 8)) return 'flee';
     if (hostilesNear >= 3) return 'flee';
-    // Bare hands take ~20 swings to kill a zombie; only worth it alone and healthy.
-    if (!armed && (hostilesNear >= 2 || health <= 14)) return 'flee';
+    // Bare hands take ~20 swings to kill a zombie, which hits back harder: in r172 an unarmed agent at full
+    // health lost half of it in five seconds and then died running. Without a weapon, run.
+    if (!armed) return 'flee';
     return 'fight';
 }
 

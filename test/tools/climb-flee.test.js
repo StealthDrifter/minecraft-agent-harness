@@ -361,6 +361,48 @@ test("flee surrounded at arm's length climbs within a couple of seconds, not aft
     assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
 });
 
+test('flee climbs when a zombie keeps landing hits while it runs', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    const handlers = {};
+    b.on = (ev, fn) => (handlers[ev] = fn);
+    let step = 0;
+    b.pathfinder.setGoal = g => {
+        if (!g) return;
+        step++;
+        b.entity.position = new Vec3(0.5 - step * 2, 64, 0.5);
+        b.entities[9].position = new Vec3(2 - step * 2, 64, 0.5);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(2, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 300);
+    setTimeout(() => handlers.pi_hit?.({ id: 9, distance: 1.5 }), 700);
+    const r = await run(b, 'flee', { seconds: 10 });
+    assert.equal(r.pillared?.height, 3, JSON.stringify(r));
+    assert.match(r.reason ?? '', /keeps pace/);
+});
+
+test('flee pinned under leaves cuts through them and climbs', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    const leaves = new Set(['0,66,0', '0,67,0']);
+    const plain = b.blockAt.bind(b);
+    b.blockAt = v => {
+        const k = `${Math.floor(v.x)},${Math.floor(v.y)},${Math.floor(v.z)}`;
+        if (leaves.has(k))
+            return { name: 'oak_leaves', position: v, boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]] };
+        return plain(v);
+    };
+    b.dig = async block => leaves.delete(`${block.position.x},${block.position.y},${block.position.z}`);
+    b.pathfinder.setGoal = () => {};
+    b.on = (ev, fn) => {
+        if (ev === 'path_update') setTimeout(() => fn({ status: 'noPath', path: [] }), 10);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.5, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 4 });
+    assert.equal(leaves.size, 0);
+    assert.equal(r.pillared?.height, 3, JSON.stringify(r));
+});
+
 test('flee pinned under a low ceiling says why it could not climb', async () => {
     const b = world((x, y, z) => y <= 63 || y === 67, [0.5, 64, 0.5]);
     b.pathfinder.setGoal = () => {};
