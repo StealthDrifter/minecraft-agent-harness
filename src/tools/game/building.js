@@ -940,13 +940,20 @@ export function createBuilding(ctx) {
             // Only a box standing on the ground gets one: a roof or upper floor over walls must not fill
             // the room below it. A walls box has no cells over a room, so its bottom ring always gets one,
             // even when it was started a block or two above flat ground and touches it nowhere.
+            // A box any of whose bottom cells rests on something built is a roof or upper floor, even on a
+            // slope where part of it is in the hillside (r177: a roof over walls filled the room below solid).
+            const onBuilt = [...lowest.values()].some(c => {
+                const b = at(active, c.x, c.y - 1, c.z);
+                return b && ctx.built?.has?.(b.position);
+            });
             const onGround =
                 a.shape === 'walls' ||
-                groundFilled.length > 0 ||
-                [...lowest.values()].some(c => {
-                    const b = at(active, c.x, c.y - 1, c.z);
-                    return b && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && solidSupport(b);
-                });
+                (!onBuilt && groundFilled.length > 0) ||
+                (!onBuilt &&
+                    [...lowest.values()].some(c => {
+                        const b = at(active, c.x, c.y - 1, c.z);
+                        return b && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && solidSupport(b);
+                    }));
             // Walls on a slope go down to the ground however far it falls away (up to 6): a gap under a wall is
             // a way in (r174: walls on a hillside left 10 bottom blocks over air). A ring floating over ground
             // all round is a guessed y1 instead; that, and other shapes, fill 2 at most.

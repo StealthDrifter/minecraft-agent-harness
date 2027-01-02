@@ -639,6 +639,38 @@ test('a roof over walls that stop short says to finish the walls, not to move do
     assert.match(text, /0,-58,/);
 });
 
+test('a roof over walls on a slope leaves the room below empty', async () => {
+    // Walls round 0..4 x 0..4 at y=-60..-59 on flat ground; a dirt hill pokes into the roof layer at x=4.
+    const wall = [];
+    for (let x = 0; x <= 4; x++)
+        for (let z = 0; z <= 4; z++)
+            for (let y = -60; y <= -59; y++)
+                if (x === 0 || x === 4 || z === 0 || z === 4) wall.push([x, y, z, 'oak_planks']);
+    const ours = new Set(wall.map(([x, y, z]) => `${x},${y},${z}`));
+    const built = { has: p => ours.has(`${p.x},${p.y},${p.z}`), builder: () => 'Ada' };
+    const hill = [];
+    for (let z = 0; z <= 4; z++) hill.push([5, -60, z, 'dirt'], [5, -59, z, 'dirt'], [5, -58, z, 'dirt']);
+    const w = makeWorld([...floor, ...wall, ...hill], { at: [2.5, -60, -3.5], built });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 64, slot: 36 }];
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -58,
+        z1: 0,
+        x2: 5,
+        y2: -58,
+        z2: 4,
+        shape: 'solid',
+    });
+    assert.equal(r.details.result?.foundation, undefined, JSON.stringify(r.details).slice(0, 500));
+    for (const [x, y, z] of [
+        [2, -60, 2],
+        [2, -59, 2],
+        [1, -60, 3],
+    ])
+        assert.equal(w.cells.get(`${x},${y},${z}`), undefined, `${x},${y},${z} stays empty`);
+});
+
 test('place_box over open air says where the ground under the box is', async () => {
     const w = makeWorld(floor, { at: [-5.5, -60, -5.5] });
     const r = await w.run('place_box', {
