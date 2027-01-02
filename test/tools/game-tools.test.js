@@ -906,9 +906,9 @@ test('attack hands back at low health without fleeing, and stops when something 
         },
     });
     b.health = 3;
-    const low = (await run('attack', { id: 1, swings: 2 })).details.result;
-    assert.equal(low.stoppedBecause, 'low_health');
-    assert.equal(low.swings, 0);
+    const low = await run('attack', { id: 1, swings: 2 });
+    assert.equal(low.isError, true);
+    assert.match(low.details.error, /no fight was started/);
     const on = (await run('attack', { id: 1, swings: 2, stop_at_health: 0 })).details.result;
     assert.equal(on.stoppedBecause, 'swings');
     assert.equal(on.swings, 2);
