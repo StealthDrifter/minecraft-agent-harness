@@ -1747,6 +1747,20 @@ test('an attack on a target that is already gone fails without cancelling a runn
     assert.match(r.details.error, /Entity 1689 is not here/);
     assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
 });
+test('an attack that would stop at once for low health fails without cancelling a running reflex', async () => {
+    const { b, run } = setup();
+    const emitted = [];
+    b.emit = ev => emitted.push(ev);
+    b.health = 3.5;
+    b.entities = {
+        ...b.entities,
+        3272: { id: 3272, name: 'zombie', type: 'hostile', position: b.entity.position.offset(1.5, 0, 0) },
+    };
+    const r = await run('attack', { id: 3272 });
+    assert.equal(r.isError, true);
+    assert.match(r.details.error, /health is 3.5, at or below stop_at_health 6/);
+    assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
+});
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();
     const listeners = {};

@@ -8,6 +8,20 @@ function targetHere(a, active) {
         throw failWith('not_found', `Entity ${a.id} is not here (gone, killed or despawned).`);
 }
 
+// Checked before the call can cancel a running reflex: a fight that would stop at once for low health
+// must not first throw away a run that is under way.
+function fightCanStart(a, active) {
+    targetHere(a, active);
+    const stopAt = a.stop_at_health ?? 6;
+    const h = active?.health;
+    if (stopAt > 0 && h > 0 && h <= stopAt)
+        throw failWith(
+            'low_health',
+            `Your health is ${Math.round(h * 10) / 10}, at or below stop_at_health ${stopAt}, so no fight was started and anything you were already doing was left running. Pass stop_at_health 0 to fight anyway.`,
+            { health: Math.round(h * 10) / 10, stopAtHealth: stopAt },
+        );
+}
+
 export function createCombat(ctx) {
     const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
     add(
@@ -189,7 +203,7 @@ export function createCombat(ctx) {
             active.emit?.('pi_tool_result', 'attack', result);
             return result;
         },
-        { ...body, required: ['id'], precheck: targetHere },
+        { ...body, required: ['id'], precheck: fightCanStart },
     );
     add(
         'flee',
