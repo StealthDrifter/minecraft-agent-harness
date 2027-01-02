@@ -733,6 +733,27 @@ test('place_box lays a foundation under the low side of a gentle slope', async (
     assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
 });
 
+test('place_box walls over a hillside dip go down to the ground, not just two blocks', async () => {
+    // Ground at y=-61, except a dip under x=2 where it is at y=-65: the walls start at y=-59.
+    const ground = floor.filter(([x, , z]) => x !== 2);
+    for (let z = -5; z <= 5; z++) ground.push([2, -65, z]);
+    const w = makeWorld(ground, { at: [-5.5, -60, -5.5] });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 64, slot: 36 }];
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -59,
+        z1: 0,
+        x2: 2,
+        y2: -58,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    for (const y of [-64, -63, -62, -61, -60]) assert.equal(w.cells.get(`2,${y},0`), 'oak_planks', `2,${y},0`);
+    assert.equal(r.details.result.bottomOverAir, undefined);
+});
+
 test('place_box walls started a block above flat ground get a foundation all round, not a gap', async () => {
     const w = makeWorld([...floor], { at: [-5.5, -60, -5.5] });
     const r = await w.run('place_box', {

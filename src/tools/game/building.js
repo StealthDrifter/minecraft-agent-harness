@@ -781,7 +781,7 @@ export function createBuilding(ctx) {
     );
     add(
         'place_box',
-        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural terrain such as dirt, grass and leaves is cleared first). Pick a clear site: y1 is usually the ground level you stand on. On a slope, cells inside natural ground count as filled by it (groundFilled) and gaps of up to 2 blocks under the bottom layer are filled as a foundation, so the box follows the ground. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
+        'Build a box of one block type between corners (x1,y1,z1) and (x2,y2,z2), up to 160 blocks per call. shape "walls" builds the four side walls (no floor or roof), e.g. the walls of a house; "hollow" adds a floor and roof; "solid" fills the whole box (a platform, pillar or wall). Each cell is one place() (same movement and scaffolding rules), done bottom layer first, nearest first, so lower blocks support higher ones; cells already holding the block are skipped; cells listed in leave_open (e.g. a doorway) stay empty; cells holding logs or built blocks are left as they are and reported (natural terrain such as dirt, grass and leaves is cleared first). Pick a clear site: y1 is usually the ground level you stand on. On a slope, cells inside natural ground count as filled by it (groundFilled) and gaps under the bottom layer are filled as a foundation (up to 6 blocks deep under walls, 2 otherwise), so the box follows the ground. Stops when you run out of the block or time runs out and reports what is left, so call it again with the same box to continue.',
         {
             block: name,
             x1: coords.x,
@@ -929,7 +929,7 @@ export function createBuilding(ctx) {
                     `${obstructed.length} of the box's ${obstructed.length + cells.length} cells already hold other blocks (${[...new Set(obstructed.map(o => o.block))].slice(0, 4).join(', ')}). Build on a clear site, or break those first.`,
                     { obstructed: obstructed.slice(0, 8) },
                 );
-            // On uneven ground, fill gaps of up to 2 blocks under the bottom layer with the same block,
+            // On uneven ground, fill gaps under the bottom layer with the same block,
             // the way a player lays a foundation on the low side of a slope.
             const foundation = [];
             const lowest = new Map();
@@ -947,20 +947,27 @@ export function createBuilding(ctx) {
                     const b = at(active, c.x, c.y - 1, c.z);
                     return b && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && solidSupport(b);
                 });
-            for (const c of onGround ? [...lowest.values()].filter(c => c.y === y0) : []) {
-                let g = null;
-                for (let y = y0 - 1; y >= y0 - 3; y--) {
+            // Walls on a slope go down to the ground however far it falls away (up to 6): a gap under a wall is
+            // a way in (r174: walls on a hillside left 10 bottom blocks over air). A ring floating over ground
+            // all round is a guessed y1 instead; that, and other shapes, fill 2 at most.
+            const groundUnder = c => {
+                for (let y = y0 - 1; y >= y0 - 7; y--) {
                     const b = at(active, c.x, y, c.z);
-                    if (!b) break;
-                    if (solidSupport(b) && !/leaves/.test(b.name)) {
-                        g = y;
-                        break;
-                    }
+                    if (!b) return null;
+                    if (solidSupport(b) && !/leaves/.test(b.name)) return y;
                 }
-                if (g == null || g >= y0 - 1) continue;
+                return null;
+            };
+            const bottom = onGround ? [...lowest.values()].filter(c => c.y === y0) : [];
+            const grounds = bottom.map(groundUnder);
+            const nearest = Math.max(...grounds.filter(g => g != null), -Infinity);
+            const slope = a.shape === 'walls' && nearest >= y0 - 3;
+            bottom.forEach((c, i) => {
+                const g = grounds[i];
+                if (g == null || g >= y0 - 1 || (!slope && g < y0 - 3)) return;
                 for (let y = g + 1; y < y0; y++)
                     if (replaceable.includes(at(active, c.x, y, c.z)?.name)) foundation.push({ x: c.x, y, z: c.z });
-            }
+            });
             cells.unshift(...foundation);
             const yLow = Math.min(y0, ...foundation.map(f => f.y));
             const end = Number.isFinite(deadline) ? deadline : Date.now() + PLACE_LINE_MS;
