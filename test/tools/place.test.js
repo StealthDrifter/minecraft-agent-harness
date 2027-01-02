@@ -22,11 +22,13 @@ function makeWorld(
     const cells = new Map(solids.map(([x, y, z, name = 'stone']) => [key({ x, y, z }), name]));
     const block = p => {
         const n = cells.get(key(p)) ?? 'air';
+        // Ground cover has no collision box, as in the game.
+        const open = n === 'air' || /^(leaf_litter|short_grass)$/.test(n);
         return {
             name: n,
             position: new Vec3(p.x, p.y, p.z),
-            shapes: n === 'air' ? [] : [[0, 0, 0, 1, 1, 1]],
-            boundingBox: n === 'air' ? 'empty' : 'block',
+            shapes: open ? [] : [[0, 0, 0, 1, 1, 1]],
+            boundingBox: open ? 'empty' : 'block',
         };
     };
     const placed = [],
@@ -223,6 +225,20 @@ test('a door into a built wall over a dip cuts nothing when there is no floor un
     assert.equal(failureCode(r), 'no_support');
     assert.match(r.details.error, /no doorway was cut/);
     assert.deepEqual(w.dug, []);
+});
+test('a door over a one-block dip of leaf litter fills the dip, then goes in', async () => {
+    const wall = [];
+    for (let x = 0; x <= 4; x++) for (let y = -59; y <= -57; y++) if (x !== 2) wall.push([x, y, 0, 'oak_planks']);
+    wall.push([2, -57, 0, 'oak_planks']);
+    const w = makeWorld([...floor, [2, -60, 0, 'leaf_litter'], ...wall], { at: [2.5, -60, -2.5] });
+    w.b.inventory.items = () => [
+        { name: 'oak_planks', type: 1, count: 20, slot: 36 },
+        { name: 'oak_door', type: 2, count: 1, slot: 37 },
+    ];
+    const r = await w.run('place', { x: 2, y: -59, z: 0, block: 'oak_door' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.deepEqual(r.details.result.floorFilled, { x: 2, y: -60, z: 0, block: 'oak_planks' });
+    assert.equal(w.cells.get('2,-59,0'), 'oak_door');
 });
 test('a door on leaves is refused before the click, since the server will not take it', async () => {
     const w = makeWorld([...floor, [2, -60, 0, 'oak_leaves'], [1, -59, 0, 'oak_planks']]);

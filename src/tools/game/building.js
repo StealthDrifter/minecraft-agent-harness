@@ -96,7 +96,33 @@ export function createBuilding(ctx) {
         };
         let target = at(active, a.x, a.y, a.z),
             cleared = null,
-            doorwayCut = null;
+            doorwayCut = null,
+            floorFilled = null;
+        // A door over a one-block dip (air, grass or leaf litter on top of solid ground): put a block in the
+        // dip first, as a player would, rather than refuse (r172: a door over leaf litter was never placed).
+        if (/_door$/.test(a.block) && !opts.noFloorFill) {
+            const below = at(active, a.x, a.y - 1, a.z);
+            const under = at(active, a.x, a.y - 2, a.z);
+            const items = (active.inventory?.items?.() ?? []).map(i => i.name);
+            // The usual support block if carried, else any carried full block.
+            const filler = [supportFiller(active, a.block), ...items].find(
+                n => n && items.includes(n) && supportFiller(active, n) === n && !/_leaves$|_log$/.test(n),
+            );
+            const carried = Boolean(filler);
+            if (
+                below &&
+                (passable(below) || replaceable.includes(below.name)) &&
+                under &&
+                solidSupport(under) &&
+                !/_leaves$/.test(under.name) &&
+                filler &&
+                carried
+            ) {
+                await placeBlock(active, { block: filler, x: a.x, y: a.y - 1, z: a.z }, signal, { noFloorFill: true });
+                floorFilled = { x: a.x, y: a.y - 1, z: a.z, block: filler };
+                target = at(active, a.x, a.y, a.z) ?? target;
+            }
+        }
         if (!target)
             throw fail(
                 'not_visible_or_range',
@@ -304,7 +330,13 @@ export function createBuilding(ctx) {
                 );
             }
             placeFailures.delete(k);
-            return { ...placed, movement, ...(cleared ? { cleared } : {}), ...(doorwayCut ? { doorwayCut } : {}) };
+            return {
+                ...placed,
+                movement,
+                ...(cleared ? { cleared } : {}),
+                ...(doorwayCut ? { doorwayCut } : {}),
+                ...(floorFilled ? { floorFilled } : {}),
+            };
         };
         if (!ready) {
             const { supports, candidates } = standCandidates(active, cell);
@@ -562,7 +594,13 @@ export function createBuilding(ctx) {
             );
         }
         placeFailures.delete(k);
-        return { ...placed, movement, ...(cleared ? { cleared } : {}), ...(doorwayCut ? { doorwayCut } : {}) };
+        return {
+            ...placed,
+            movement,
+            ...(cleared ? { cleared } : {}),
+            ...(doorwayCut ? { doorwayCut } : {}),
+            ...(floorFilled ? { floorFilled } : {}),
+        };
     }
     add(
         'place',
