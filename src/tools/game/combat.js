@@ -346,9 +346,19 @@ export function createCombat(ctx) {
                     r?.status === 'noPath' || (r?.status !== 'success' && r?.status !== 'partial' && !r?.path?.length);
             };
             active.on?.('path_update', onPath);
+            // Progress notes for the telemetry, so a flee that ends in death still shows what it was doing.
+            const t0 = Date.now();
+            const phase = (what, extra = {}) =>
+                active.emit?.('pi_tool_result', 'flee_phase', {
+                    what,
+                    atMs: Date.now() - t0,
+                    health: Math.round((active.health ?? 0) * 10) / 10,
+                    ...extra,
+                });
             // Melee hits taken while running: a mob that keeps landing them is keeping pace.
             const meleeHits = [];
             const onHit = h => {
+                phase('hit', { by: h?.by, distance: h?.distance });
                 const by = active.entities?.[h?.id];
                 if (h?.id != null && !RANGED.test(by?.name ?? '') && (h.distance ?? 99) <= 4.5)
                     meleeHits.push(Date.now());
@@ -536,6 +546,7 @@ export function createCombat(ctx) {
                     if (wall && close && exits() <= 2) {
                         stoppedForWall = false;
                         const r = await wallOff(close);
+                        phase('wall', { ok: r.ok, why: r.why });
                         if (r.ok) {
                             walled = {
                                 block: r.block,
@@ -586,6 +597,7 @@ export function createCombat(ctx) {
             // Pinned, or walled off from one attacker with others still at arm's length: climb three blocks on
             // blocks from the inventory, where a mob on the ground cannot reach you (as a player would). Three high:
             // a zombie jumping at you from the ground still reached one standing two up (probe r170).
+            phase('stopped', { because: stoppedBecause, note: wallNote ?? null, nearest: r2(nearest(threats())) });
             let pillar = null;
             const stillClose = threats().filter(
                 t => t.id !== walled?.id && t.position.distanceTo(me()) <= 3.5 && !RANGED.test(t.name ?? ''),
@@ -602,6 +614,7 @@ export function createCombat(ctx) {
                 (stoppedBecause === 'cornered' || (walled && stillClose.length) || chasedStill)
             )
                 pillar = await pillarUp().catch(error => ({ ok: false, why: String(error?.message ?? error) }));
+            if (pillar) phase('climb', { ok: pillar.ok, why: pillar.why ?? null });
             // Nothing to climb on (often just after dying): dig in instead, as a player would, sealing the top with
             // what the digging gave (8 of 51 flees in r177-r188 failed to climb for want of blocks).
             let dugIn = null;
