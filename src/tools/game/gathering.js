@@ -287,6 +287,39 @@ export function createGathering(ctx) {
                               Math.max(0, deadline - 20000 - Date.now()),
                           )
                         : null;
+                    // The rest of what is in reach and in view from where the scaffold put you.
+                    const fromHere = async (scaffold = []) => {
+                        const tower = new Set(scaffold.map(c => posKey(c.position ?? c)));
+                        const isVisible = requireFunction(perception, 'isBlockVisible');
+                        for (let i = 0; i < 12 && !enough() && !blockStop.signal.aborted; i++) {
+                            const p = active.entity.position;
+                            const eye = p.offset(0, active.entity.height ?? 1.62, 0);
+                            let best = null;
+                            for (let dx = -5; dx <= 5; dx++)
+                                for (let dy = -5; dy <= 5; dy++)
+                                    for (let dz = -5; dz <= 5; dz++) {
+                                        const b = active.blockAt(
+                                            eye.offset(dx, dy, dz).floored?.() ?? eye.offset(dx, dy, dz),
+                                        );
+                                        if (
+                                            !b ||
+                                            !types.includes(b.name) ||
+                                            !usable(b) ||
+                                            tower.has(posKey(b.position))
+                                        )
+                                            continue;
+                                        const d = eye.distanceTo(b.position.offset(0.5, 0.5, 0.5));
+                                        if (d > 4.5 || (best && d >= best.d) || !isVisible(active, b, 4.5)) continue;
+                                        best = { b, d };
+                                    }
+                            if (!best) return;
+                            const tool = active.pathfinder?.bestHarvestTool?.(best.b);
+                            if (tool) await active.equip(tool, 'hand');
+                            await untilAbort(active.dig(best.b, true), blockStop.signal);
+                            minedAt.push(best.b.position.clone());
+                            mined++;
+                        }
+                    };
                     let outcome;
                     try {
                         outcome = await mineOne(
@@ -297,6 +330,7 @@ export function createGathering(ctx) {
                             blockStop.signal,
                             stopAt + 15000,
                             climbs,
+                            fromHere,
                         );
                     } catch (error) {
                         if (signal?.aborted || !blockStop.signal.aborted) throw error;
@@ -712,11 +746,19 @@ export function createGathering(ctx) {
         }
         return null;
     }
-    async function mineOne(active, block, Movements, goals, signal, until = Infinity, climbs = null) {
+    async function mineOne(active, block, Movements, goals, signal, until = Infinity, climbs = null, more = null) {
         const scaffold = [];
         let outcome;
         try {
             outcome = await mineOneFrom(active, block, Movements, goals, signal, until, scaffold);
+            // Up a scaffold already: take what else is in reach from the top before climbing down, as a player
+            // does, rather than tearing the tower down and building it again for the log above (probe r180).
+            if (outcome === true && scaffold.length && more && !signal?.aborted)
+                try {
+                    await more(scaffold);
+                } catch (error) {
+                    if (signal?.aborted) throw error;
+                }
         } finally {
             if (scaffold.length) {
                 const back = await ctx.removeScaffold(active, scaffold, { x: NaN, y: NaN, z: NaN });

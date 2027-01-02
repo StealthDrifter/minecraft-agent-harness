@@ -971,6 +971,35 @@ test('natural block covered by a built block fails at once instead of digging', 
     assert.equal(r.details.facts.next, 'place(1,-58,0,oak_planks)');
     assert.deepEqual(w.dug, []);
 });
+test('gather up a scaffold cuts the other floating logs in reach before taking the tower down', async () => {
+    // A hanging trunk top: three logs stacked 7..9 above the floor.
+    let w;
+    w = makeWorld([...floor, [0, -54, 3, 'oak_log'], [0, -53, 3, 'oak_log'], [0, -52, 3, 'oak_log']], {
+        mode: 'survival',
+        at: [0.5, -60, 1.5],
+        world: {
+            getNearestBlocks: (bot, types) =>
+                [...w.cells]
+                    .filter(([, n]) => types.includes(n))
+                    .map(([k]) => bot.blockAt(new Vec3(...k.split(',').map(Number)))),
+        },
+    });
+    const walk = w.b.pathfinder.goto;
+    w.b.pathfinder.goto = async goal => {
+        if (goal.y == null || goal.y > -60) throw new Error('No path to the goal!');
+        return walk(goal);
+    };
+    let logs = 6;
+    w.b.inventory.items = () => (logs > 0 ? [{ name: 'oak_log', type: 1, count: logs, slot: 36 }] : []);
+    w.b.findBlocks = () =>
+        [...w.cells].filter(([, n]) => n.endsWith('_log')).map(([k]) => new Vec3(...k.split(',').map(Number)));
+    const r = await w.run('gather', { block: 'oak_log', count: 3 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    const res = r.details.result;
+    assert.equal(res.mined, 3, JSON.stringify(res));
+    assert.equal(res.scaffoldClimbs?.length, 1, `one tower for all three: ${JSON.stringify(res.scaffoldClimbs)}`);
+    assert.ok(!['0,-54,3', '0,-53,3', '0,-52,3'].some(k => w.cells.get(k) === 'oak_log'), 'all three cut');
+});
 test('gather climbs a scaffold of the logs you carry to a floating log, cuts it and takes the tower down', async () => {
     // The top of a tree whose trunk was cut: one log 7 above the floor with air beneath it.
     let w;
