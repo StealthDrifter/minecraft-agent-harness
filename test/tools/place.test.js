@@ -971,6 +971,35 @@ test('natural block covered by a built block fails at once instead of digging', 
     assert.equal(r.details.facts.next, 'place(1,-58,0,oak_planks)');
     assert.deepEqual(w.dug, []);
 });
+test('gather climbs from the ground to a log level with you across the canopy you stand on', async () => {
+    // You stand on a leaf platform 5 up; the log is one above your feet but 5 blocks across open air.
+    const canopy = [];
+    for (let x = 3; x <= 6; x++) for (let z = 0; z <= 1; z++) canopy.push([x, -56, z, 'oak_leaves']);
+    let w;
+    w = makeWorld([...floor, ...canopy, [0, -54, 3, 'oak_log']], {
+        mode: 'survival',
+        at: [5.5, -55, 0.5],
+        world: {
+            getNearestBlocks: (bot, types) =>
+                [...w.cells]
+                    .filter(([, n]) => types.includes(n))
+                    .map(([k]) => bot.blockAt(new Vec3(...k.split(',').map(Number)))),
+        },
+    });
+    const walk = w.b.pathfinder.goto;
+    w.b.pathfinder.goto = async goal => {
+        if (goal.y == null || goal.y > -60) throw new Error('Took to long to decide path to goal!');
+        return walk(goal);
+    };
+    let logs = 6;
+    w.b.inventory.items = () => (logs > 0 ? [{ name: 'oak_log', type: 1, count: logs, slot: 36 }] : []);
+    w.b.findBlocks = () =>
+        [...w.cells].filter(([, n]) => n.endsWith('_log')).map(([k]) => new Vec3(...k.split(',').map(Number)));
+    const r = await w.run('gather', { block: 'oak_log', count: 1 });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.mined, 1);
+    assert.ok(w.dug.includes('0,-54,3'), JSON.stringify(w.dug));
+});
 test('gather up a scaffold cuts the other floating logs in reach before taking the tower down', async () => {
     // A hanging trunk top: three logs stacked 7..9 above the floor.
     let w;
