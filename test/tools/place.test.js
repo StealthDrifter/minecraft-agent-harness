@@ -224,6 +224,13 @@ test('a door into a built wall over a dip cuts nothing when there is no floor un
     assert.match(r.details.error, /no doorway was cut/);
     assert.deepEqual(w.dug, []);
 });
+test('a door on leaves is refused before the click, since the server will not take it', async () => {
+    const w = makeWorld([...floor, [2, -60, 0, 'oak_leaves'], [1, -59, 0, 'oak_planks']]);
+    const r = await w.run('place', { x: 2, y: -59, z: 0, block: 'oak_door' });
+    assert.equal(failureCode(r), 'no_support');
+    assert.match(r.details.error, /holds oak_leaves/);
+    assert.equal(w.placed.length, 0);
+});
 test('natural terrain in the target cell is mined out first, then placed', async () => {
     const w = makeWorld([...floor, [1, -60, 0, 'dirt']]);
     const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'oak_planks' });

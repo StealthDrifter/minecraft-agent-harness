@@ -112,7 +112,7 @@ export function createBuilding(ctx) {
             // The door stands on the block below; with nothing solid there it would not go in, and the wall
             // would be left with a hole. Say so before breaking anything.
             const below = at(active, a.x, a.y - 1, a.z);
-            if (inWay.length && below && !solidSupport(below))
+            if (inWay.length && below && (!solidSupport(below) || /_leaves$/.test(below.name)))
                 throw fail(
                     'no_support',
                     `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below this spot holds ${below.name}, so no doorway was cut.`,

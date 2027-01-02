@@ -194,7 +194,8 @@ export function createPlacement(ctx) {
         // even when a wall beside it offers a face to click.
         if (/_door$/.test(a.block)) {
             const below = at(active, a.x, a.y - 1, a.z);
-            if (below && !solidSupport(below))
+            // The server also refuses a door on leaves (seen in probe r161), though they block movement.
+            if (below && (!solidSupport(below) || /_leaves$/.test(below.name)))
                 throw failWith(
                     'no_support',
                     `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below it holds ${below.name}. Fill ${a.x},${a.y - 1},${a.z} with a full block first and place the door here again (this keeps the doorway where you chose), or put the door one cell lower if that cell and the one above it are free.`,
