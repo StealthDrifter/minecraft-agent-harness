@@ -534,7 +534,15 @@ export function createGathering(ctx) {
             const d = eye.distanceTo(centre);
             const hit = active.world.raycast(eye, centre.minus(eye).normalize(), d + 0.5);
             const clear = !hit || hit.position.equals(pos);
-            if (clear || eye.distanceTo(hit.position.offset(0.5, 0.5, 0.5)) > 4.5) {
+            // Reach is to the nearest point of the block, as for a player: a leaf 4.9 from your eye to its centre
+            // is 4 to its face and can be cut (probe r184: cutting stopped one leaf short of the log).
+            const toFace = q =>
+                Math.hypot(
+                    Math.max(q.x - eye.x, 0, eye.x - (q.x + 1)),
+                    Math.max(q.y - eye.y, 0, eye.y - (q.y + 1)),
+                    Math.max(q.z - eye.z, 0, eye.z - (q.z + 1)),
+                );
+            if (clear || toFace(hit.position) > 4.5) {
                 if (d <= 4.5 || !(await stepIn())) return;
                 continue;
             }
@@ -682,7 +690,10 @@ export function createGathering(ctx) {
         const leafy = b => /_leaves$/.test(b?.name ?? '') && !ctx.built?.has(b.position);
         if (![tower, walkTo, scaffoldName, passable, solidSupport].every(f => typeof f === 'function')) return null;
         const feet = active.entity.position;
-        if (pos.y - Math.floor(feet.y + 0.01) < 3) return null;
+        // Nearly level with it and close by: a tower would not help. Level with it but across a canopy you stand
+        // on, it can: from the ground below, a few blocks up reaches it (probe r185).
+        if (pos.y - Math.floor(feet.y + 0.01) < 3 && Math.hypot(pos.x + 0.5 - feet.x, pos.z + 0.5 - feet.z) <= 3)
+            return null;
         const scaf = scaffoldName(active);
         const have = (active.inventory?.items?.() ?? []).filter(i => i.name === scaf).reduce((n, i) => n + i.count, 0);
         if (!have) return null;
@@ -788,6 +799,7 @@ export function createGathering(ctx) {
             if (cells) scaffold.push(...cells);
             return Boolean(cells);
         };
+        let walkFailed = null;
         // Walking is capped by the time gather has left, so one far block cannot run past its deadline.
         const walkMs = Math.min(20000, until - Date.now());
         if (!inReach(block) && walkMs < 3000) return { code: 'timeout', reason: 'out of time for this gather' };
@@ -803,11 +815,10 @@ export function createGathering(ctx) {
                 );
             } catch (error) {
                 if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
+                // No path to a view of it, and no climb: still try cutting what is in the way from where the walk
+                // ended (probe r183: a log 2 above you on a canopy, behind its own leaves).
                 if (!hidden && !(await climbInto()))
-                    return {
-                        code: 'no_path',
-                        reason: `no walkable spot with a view of it (${String(error?.message ?? error).slice(0, 60)})`,
-                    };
+                    walkFailed = `no walkable spot with a view of it (${String(error?.message ?? error).slice(0, 60)})`;
             }
         }
         // A buried block, or one in view but blocked from where you ended up: dig out the natural blocks
@@ -820,10 +831,12 @@ export function createGathering(ctx) {
         if (!fresh || fresh.name !== block.name)
             return { code: 'action_failed', reason: `changed to ${fresh?.name ?? 'unloaded'} before mining` };
         if (!inReach(fresh))
-            return {
-                code: 'not_visible_or_range',
-                reason: 'still not visible within reach after walking (leaves or blocks in the way)',
-            };
+            return walkFailed
+                ? { code: 'no_path', reason: walkFailed }
+                : {
+                      code: 'not_visible_or_range',
+                      reason: 'still not visible within reach after walking (leaves or blocks in the way)',
+                  };
         const tool = active.pathfinder?.bestHarvestTool?.(fresh);
         if (tool) await active.equip(tool, 'hand');
         if (fresh.canHarvest && !fresh.canHarvest(active.heldItem ? active.heldItem.type : null)) {
