@@ -79,6 +79,13 @@ export function inventory(bot) {
     };
 }
 
+// Mineflayer leaves spawnPoint at 0,0,0 until the server sends it.
+function worldSpawn(bot) {
+    const p = bot.spawnPoint;
+    if (!p || (p.x === 0 && p.y === 0 && p.z === 0)) return null;
+    return { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+}
+
 export function createObservation({ bot, perception, world, captureFrame, mailbox, anomalies }) {
     return async ({ image = true, range = 16, block = '', signal } = {}) => {
         if (signal?.aborted) throw abortError('Observation cancelled');
@@ -126,6 +133,8 @@ export function createObservation({ bot, perception, world, captureFrame, mailbo
             capturedAt: new Date().toISOString(),
             player: bot.username,
             position: position(bot.entity.position),
+            // Where the world spawn is (what a compass points at; where players respawn without a bed).
+            ...(worldSpawn(bot) ? { worldSpawn: worldSpawn(bot) } : {}),
             yaw: bot.entity.yaw,
             pitch: bot.entity.pitch,
             health: bot.health,

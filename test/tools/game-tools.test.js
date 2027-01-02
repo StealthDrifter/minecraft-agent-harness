@@ -323,6 +323,23 @@ test('LOS observations remove hidden blocks/entities, return fresh images and ne
     assert.equal(captures, 2);
 });
 
+test('observations say where the world spawn is once the server has sent it', async () => {
+    const make = spawnPoint => {
+        const b = bot();
+        b.entities = {};
+        b.spawnPoint = spawnPoint;
+        return createObservation({
+            bot: b,
+            perception: { isBlockVisible: () => true, isEntityVisible: () => true },
+            world: { getNearestBlocks: () => [] },
+        });
+    };
+    const sent = await make({ x: 12.5, y: 70, z: -3.2 })({ image: false });
+    assert.deepEqual(sent.state.worldSpawn, { x: 12, y: 70, z: -4 });
+    const notYet = await make({ x: 0, y: 0, z: 0 })({ image: false });
+    assert.equal('worldSpawn' in notYet.state, false);
+});
+
 test('observe_world with a block says what it searched, so an empty list is not read as none anywhere', async () => {
     const { run } = setup({
         observe: async () => ({ state: { position: { x: -15.5, y: 79, z: -19.5 }, blocks: [] }, frame: null }),
