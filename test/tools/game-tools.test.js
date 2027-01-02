@@ -1818,6 +1818,24 @@ test('an attack that is being lost stops early and says so, before health runs l
     assert.equal(res.stoppedBecause, 'losing', JSON.stringify(res));
     assert.ok(b.health > 6, `stopped at ${b.health}, above the low-health stop`);
 });
+test('an attack at low health stops when a second mob is hitting you too', async () => {
+    const b = bot();
+    b.health = 9;
+    const z = { id: 7, name: 'zombie', type: 'hostile', position: vector(1.75), health: 20 };
+    b.entities = { 7: z };
+    b.lookAt = async () => {};
+    // The target does no damage; another zombie behind lands 2 a swing.
+    b.attack = () => {
+        z.health -= 1;
+        b.health -= 2;
+        (b.pi_attackAlsoHitBy ??= new Set()).add('Zombie (id 8)');
+    };
+    const { run } = setup({ bot: b, perception: { isEntityVisible: () => true } });
+    const r = await run('attack', { id: 7, seconds: 20, stop_at_health: 1 });
+    const res = r.details.result ?? r.details;
+    assert.equal(res.stoppedBecause, 'outnumbered', JSON.stringify(res));
+    assert.ok(b.health >= 5, `stopped at ${b.health}`);
+});
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();
     const listeners = {};
