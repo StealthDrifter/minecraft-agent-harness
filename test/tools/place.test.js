@@ -1098,3 +1098,24 @@ test('the gather scaffold cuts through leaves in its column on the way up', asyn
     assert.ok(![...w.cells.values()].includes('oak_log'), 'no log or scaffold left standing');
     assert.ok(w.dug.includes('0,-58,3'), JSON.stringify(w.dug));
 });
+
+test('place_box walls sunk a block into the ground say the room inside is lower than the walls', async () => {
+    // A mound one block above the floor where the walls go: their bottom layer y=-60 is in the ground.
+    const ground = [...floor];
+    for (let x = 0; x <= 4; x++) for (let z = 0; z <= 4; z++) ground.push([x, -60, z]);
+    const w = makeWorld(ground, { at: [-5.5, -60, -5.5] });
+    w.b.inventory.items = () => [{ name: 'oak_planks', type: 1, count: 64, slot: 36 }];
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -60,
+        z1: 0,
+        x2: 4,
+        y2: -59,
+        z2: 4,
+        shape: 'walls',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.headroom, 1, JSON.stringify(r.details.result).slice(0, 600));
+    assert.match(r.details.result.sunkHint, /1 block\(s\) high/);
+});

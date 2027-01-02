@@ -1171,8 +1171,29 @@ export function createBuilding(ctx) {
                     };
                 }
             }
+            // Walls whose bottom layer is sunk in the ground: the ground inside is the floor, so the room is lower
+            // than the walls are high (r195: walls y=67..68 around ground at y=67 left one block of room).
+            let sunk = null;
+            if (a.shape === 'walls' && x1 - x0 >= 2 && z1 - z0 >= 2) {
+                let inside = 0,
+                    ground0 = 0;
+                for (let x = x0 + 1; x < x1; x++)
+                    for (let z = z0 + 1; z < z1; z++) {
+                        inside++;
+                        const b = at(active, x, y0, z);
+                        if (b && NATURAL_TERRAIN.test(b.name) && !/leaves/.test(b.name) && solidSupport(b)) ground0++;
+                    }
+                if (ground0 * 2 > inside)
+                    sunk = {
+                        insideGroundAt: y0,
+                        insideGroundCells: ground0,
+                        headroom: y1 - y0,
+                        sunkHint: `Inside these walls the ground is at y=${y0} (${ground0} of ${inside} cells), the same height as the bottom layer, so the room inside is ${y1 - y0} block(s) high (y=${y0 + 1}..${y1}), not ${y1 - y0 + 1}.`,
+                    };
+            }
             const summary = {
                 ...(ground ?? {}),
+                ...(sunk ?? {}),
                 box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
                 cells: cells.length,
                 ...(foundation.length ? { foundation: foundation.length } : {}),
