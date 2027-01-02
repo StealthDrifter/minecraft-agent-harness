@@ -1761,6 +1761,18 @@ test('an attack that would stop at once for low health fails without cancelling 
     assert.match(r.details.error, /health is 3.5, at or below stop_at_health 6/);
     assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
 });
+test('an attack on a target out of sight fails without cancelling a running reflex', async () => {
+    const b = bot();
+    const emitted = [];
+    b.emit = ev => emitted.push(ev);
+    b.entities = { 1442: { id: 1442, name: 'skeleton', type: 'hostile', position: vector(12), visible: false } };
+    b.lookAt = async () => {};
+    const { run } = setup({ bot: b, perception: { isEntityVisible: (_b, e) => Boolean(e?.visible) } });
+    const r = await run('attack', { id: 1442 });
+    assert.equal(r.isError, true);
+    assert.match(r.details.error, /not visible within 24 blocks/);
+    assert.equal(emitted.includes('pi_action_requested'), false, 'the reflex was not told to yield');
+});
 test('post_chat does not repeat itself while nobody speaks, and speaks again once someone has', async () => {
     const { b, run } = setup();
     const listeners = {};

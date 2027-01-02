@@ -24,6 +24,17 @@ function fightCanStart(a, active) {
 
 export function createCombat(ctx) {
     const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
+    // Line of sight does not depend on where you face, so a target out of sight is refused before the call
+    // can cancel a reflex (a skeleton shooting from behind leaves, say).
+    const attackCanStart = (a, active) => {
+        fightCanStart(a, active);
+        const e = active.entities[a.id];
+        if (e !== active.entity && !requireFunction(perception, 'isEntityVisible')(active, e, 24))
+            throw failWith(
+                'not_visible_or_range',
+                `Entity ${a.id} is not visible within 24 blocks; get closer or look around first. Anything you were already doing was left running.`,
+            );
+    };
     add(
         'attack',
         'Fight a visible entity: chases it, aims and swings when in reach, respecting weapon cooldown. Stops when it dies, after `swings` swings, after `seconds` (default 20, max 60), if you lose sight of it for 3s, if chasing takes you more than `max_distance` blocks (default 16) from where you started. When your health falls to `stop_at_health` (default 6; 0 = fight on regardless) it stops and hands the decision back to you (stoppedBecause low_health); it never flees on its own, so call flee if you want out. Hits from this target or other hostile mobs do not stop the fight (the others are listed in alsoHitBy); a hit from a player or anything else not hostile, or fire/fall/drowning damage, stops it so you can decide. chase=false: hold your ground and only swing when it is in reach. Equip a weapon first for more damage. Only creatures (mobs, animals, players) can be attacked; another player only when you also pass player=<their username>, and teammates only with teammate=true as well.',
@@ -203,7 +214,7 @@ export function createCombat(ctx) {
             active.emit?.('pi_tool_result', 'attack', result);
             return result;
         },
-        { ...body, required: ['id'], precheck: fightCanStart },
+        { ...body, required: ['id'], precheck: attackCanStart },
     );
     add(
         'flee',
