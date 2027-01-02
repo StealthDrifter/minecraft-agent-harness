@@ -424,6 +424,41 @@ test('drop_item without to says where the items lie and which players are how fa
     assert.deepEqual(r.details.result.lyingNear, { x: 1, y: -60, z: 1 });
     assert.deepEqual(r.details.result.playersNearTheItems, [{ name: 'Tester', distance: 4.1 }]);
 });
+test('drop_item to: says who picked the items up, not counting a teammate pile it walked over', async () => {
+    const tester = { username: 'Tester', entity: { id: 7, username: 'Tester', position: new Vec3(1.5, -60, 0.5) } };
+    const w = makeWorld([], { stick: 10 }, { players: { Tester: tester } });
+    const handlers = {};
+    w.b.on = (ev, fn) => (handlers[ev] ??= []).push(fn);
+    w.b.removeListener = (ev, fn) => (handlers[ev] = (handlers[ev] ?? []).filter(f => f !== fn));
+    const emit = (ev, ...args) => (handlers[ev] ?? []).forEach(f => f(...args));
+    const toss = w.b.toss;
+    w.b.toss = async (...args) => {
+        await toss(...args);
+        const ours = {
+            id: 50,
+            name: 'item',
+            position: new Vec3(1, -60, 0.6),
+            getDroppedItem: () => ({ name: 'stick', count: 10 }),
+        };
+        const pile = {
+            id: 60,
+            name: 'item',
+            position: new Vec3(0, -60, 2),
+            getDroppedItem: () => ({ name: 'stick', count: 10 }),
+        };
+        emit('itemDrop', ours);
+        setTimeout(() => {
+            w.counts.stick += 10;
+            emit('playerCollect', w.b.entity, pile);
+            emit('playerCollect', tester.entity, ours);
+        }, 100);
+    };
+    const r = await w.run('drop_item', { item: 'stick', count: 10, to: 'Tester' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details));
+    assert.equal(r.details.result.pickedBackUp, undefined);
+    assert.equal(r.details.result.status, '10 picked up by Tester');
+    assert.deepEqual(r.details.result.pickedUpBy, { Tester: 10 });
+});
 test('drop_item to: unknown player fails without dropping; nearby player gets a give', async () => {
     const w = makeWorld([], { stick: 3 });
     const r = await w.run('drop_item', { item: 'stick', count: 3, to: 'Ada' });
