@@ -94,13 +94,37 @@ export function createBuilding(ctx) {
             );
         };
         let target = at(active, a.x, a.y, a.z),
-            cleared = null;
+            cleared = null,
+            doorwayCut = null;
         if (!target)
             throw fail(
                 'not_visible_or_range',
                 'Target cell is not loaded.',
                 'go_to a point nearer the target, then place again',
             );
+        // A door put into a wall agents built: break the wall blocks in its two cells first, as a player cuts
+        // a doorway. Natural blocks and blocks nobody here placed are left to the checks below.
+        if (/_door$/.test(a.block) && target.name !== a.block) {
+            const inWay = [a.y, a.y + 1]
+                .map(y => at(active, a.x, y, a.z))
+                .filter(b => b && !replaceable.includes(b.name) && ctx.built?.has?.(b.position));
+            for (const b of inWay) {
+                try {
+                    const r = await reachBlock(active, b, signal);
+                    await untilAbort(active.dig(r, true), signal);
+                } catch (error) {
+                    if (signal?.aborted || error?.name === 'AbortError') throw error;
+                    throw fail(
+                        'occupied_target',
+                        `Cutting a doorway failed: could not break the built ${b.name} at ${b.position.x},${b.position.y},${b.position.z} (${String(error?.message ?? error).slice(0, 100)}).`,
+                        `break_block(${b.position.x},${b.position.y},${b.position.z}), then place the door again`,
+                        { observed: b.name },
+                    );
+                }
+                (doorwayCut ??= []).push({ x: b.position.x, y: b.position.y, z: b.position.z, block: b.name });
+            }
+            if (doorwayCut) target = at(active, a.x, a.y, a.z) ?? target;
+        }
         if (!replaceable.includes(target.name) && target.name !== a.block && NATURAL_TERRAIN.test(target.name)) {
             // Buried under more ground (a guessed height): say where the surface is instead of digging down.
             const above = at(active, a.x, a.y + 1, a.z);
@@ -226,7 +250,7 @@ export function createBuilding(ctx) {
                 );
             }
             placeFailures.delete(k);
-            return { ...placed, movement, ...(cleared ? { cleared } : {}) };
+            return { ...placed, movement, ...(cleared ? { cleared } : {}), ...(doorwayCut ? { doorwayCut } : {}) };
         };
         if (!ready) {
             const { supports, candidates } = standCandidates(active, cell);
@@ -484,11 +508,11 @@ export function createBuilding(ctx) {
             );
         }
         placeFailures.delete(k);
-        return { ...placed, movement, ...(cleared ? { cleared } : {}) };
+        return { ...placed, movement, ...(cleared ? { cleared } : {}), ...(doorwayCut ? { doorwayCut } : {}) };
     }
     add(
         'place',
-        'Place one block at (x,y,z). Moves you first if needed: walks or climbs, or builds a temporary scaffold tower (from dirt, cobblestone or planks you carry), to a spot within reach with a clear view of a solid neighbouring face; over a drop (e.g. building a bridge out from an edge) it stands on the block beside the target, sneaks to its edge and places against its side, like a player bridging; then makes ONE placement attempt and removes the scaffolding it built. If the cell holds natural terrain (grass, dirt, stone, sand, leaves...) it mines that out first; built blocks are never removed. Result reports the movement taken (none/walk/climb/scaffold). Failures return code, reason, next (a suggested call), repeat (this cell failed before) and, for no_support, missingSupport (which block to place first).',
+        'Place one block at (x,y,z). Moves you first if needed: walks or climbs, or builds a temporary scaffold tower (from dirt, cobblestone or planks you carry), to a spot within reach with a clear view of a solid neighbouring face; over a drop (e.g. building a bridge out from an edge) it stands on the block beside the target, sneaks to its edge and places against its side, like a player bridging; then makes ONE placement attempt and removes the scaffolding it built. If the cell holds natural terrain (grass, dirt, stone, sand, leaves...) it mines that out first; built blocks are never removed, except that a door placed into a wall agents built first breaks the wall blocks in its two cells (doorwayCut), as a player cuts a doorway. Result reports the movement taken (none/walk/climb/scaffold). Failures return code, reason, next (a suggested call), repeat (this cell failed before) and, for no_support, missingSupport (which block to place first).',
         { ...coords, block: name },
         (a, { bot: active, signal }) => placeBlock(active, a, signal),
         { ...body, required: ['x', 'y', 'z', 'block'] },

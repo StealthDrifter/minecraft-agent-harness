@@ -95,7 +95,7 @@ function makeWorld(
         chat() {},
         placeBlock: async (ref, face) => {
             const t = ref.position.plus(face);
-            cells.set(key(t), b._jump ? (b._held ?? 'dirt') : 'oak_planks');
+            cells.set(key(t), b._jump ? (b._held ?? 'dirt') : /_door$/.test(b._held ?? '') ? b._held : 'oak_planks');
             placed.push(key(t));
             if (b._jump) {
                 b._jump = false;
@@ -195,6 +195,22 @@ test('a door into a wall names both cells in the way, so one round of breaking i
     assert.equal(failureCode(r), 'occupied_target');
     assert.match(r.details.error, /two blocks tall and 2,-59,0 above holds oak_planks/);
     assert.match(r.details.facts.next, /break_block\(2,-60,0\) and break_block\(2,-59,0\)/);
+});
+test('a door into a wall agents built cuts the doorway through it, then places the door', async () => {
+    const wall = [];
+    for (let x = 0; x <= 4; x++) for (let y = -60; y <= -58; y++) wall.push([x, y, 0, 'oak_planks']);
+    const ours = new Set(wall.map(([x, y, z]) => `${x},${y},${z}`));
+    const built = { has: p => ours.has(`${p.x},${p.y},${p.z}`), builder: () => 'Ada' };
+    const w = makeWorld([...floor, ...wall], { at: [2.5, -60, -2.5], built });
+    const r = await w.run('place', { x: 2, y: -60, z: 0, block: 'oak_door' });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.deepEqual(
+        r.details.result.doorwayCut.map(c => `${c.x},${c.y},${c.z}`),
+        ['2,-60,0', '2,-59,0'],
+    );
+    assert.deepEqual(w.dug.sort(), ['2,-59,0', '2,-60,0']);
+    assert.equal(w.cells.get('2,-58,0'), 'oak_planks', 'the wall above the doorway stays');
+    assert.equal(w.cells.get('2,-60,0'), 'oak_door');
 });
 test('natural terrain in the target cell is mined out first, then placed', async () => {
     const w = makeWorld([...floor, [1, -60, 0, 'dirt']]);
