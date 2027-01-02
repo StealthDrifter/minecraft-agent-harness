@@ -822,8 +822,10 @@ export function createBuilding(ctx) {
                 if (!lowest.has(k) || lowest.get(k).y > c.y) lowest.set(k, c);
             }
             // Only a box standing on the ground gets one: a roof or upper floor over walls must not fill
-            // the room below it.
+            // the room below it. A walls box has no cells over a room, so its bottom ring always gets one,
+            // even when it was started a block or two above flat ground and touches it nowhere.
             const onGround =
+                a.shape === 'walls' ||
                 groundFilled.length > 0 ||
                 [...lowest.values()].some(c => {
                     const b = at(active, c.x, c.y - 1, c.z);

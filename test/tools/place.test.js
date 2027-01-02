@@ -682,6 +682,24 @@ test('place_box lays a foundation under the low side of a gentle slope', async (
     assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
 });
 
+test('place_box walls started a block above flat ground get a foundation all round, not a gap', async () => {
+    const w = makeWorld([...floor], { at: [-5.5, -60, -5.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -59,
+        z1: 0,
+        x2: 2,
+        y2: -58,
+        z2: 2,
+        shape: 'walls',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.foundation, 8);
+    assert.equal(w.cells.get('0,-60,0'), 'oak_planks');
+    assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
+});
+
 test('place_box on a hillside follows the ground: cells inside the hill count as filled', async () => {
     // Ground rises two blocks on the x=0 side; a wall box from y=-60 to -57 is half in the hill there.
     const hill = [];
