@@ -9,6 +9,7 @@ function world(solidAt, start) {
     const calls = [];
     const b = {
         calls,
+        blocks,
         username: 'Test',
         game: { gameMode: 'survival' },
         health: 20,
@@ -321,6 +322,37 @@ test('flee pinned in the open climbs three blocks out of reach', async () => {
     assert.deepEqual(r.pillared, { height: 3, standingAt: { x: 0, y: 67, z: 0 }, block: 'cobblestone' });
     assert.equal(r.safe, true);
     assert.equal(Math.floor(b.entity.position.y), 67);
+});
+
+test('flee pinned with no blocks to climb on digs in and seals the top with the dirt it dug', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    let dirt = 0;
+    b.inventory.items = () => (dirt ? [{ name: 'dirt', count: dirt }] : []);
+    b.inventory.findInventoryItem = n => (n === 'dirt' && dirt ? { name: n, count: dirt } : null);
+    b.dig = async blk => {
+        b.calls.push('dig');
+        b.blocks.set(`${blk.position.x},${blk.position.y},${blk.position.z}`, false);
+        dirt++;
+        const p = b.entity.position;
+        if (
+            Math.floor(p.x) === blk.position.x &&
+            Math.floor(p.z) === blk.position.z &&
+            blk.position.y === Math.floor(p.y) - 1
+        )
+            b.entity.position = new Vec3(p.x, blk.position.y, p.z);
+    };
+    b.pathfinder.setGoal = () => {};
+    b.on = (ev, fn) => {
+        if (ev === 'path_update') setTimeout(() => fn({ status: 'noPath', path: [] }), 10);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.5, 64, 0.5) };
+    b.entities[10] = { id: 10, name: 'zombie', type: 'hostile', position: new Vec3(-0.5, 64, 1.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 4 });
+    assert.match(r.pillarFailed, /fewer than 3 blocks/);
+    assert.equal(b.calls.filter(c => c === 'dig').length, 3, JSON.stringify(r));
+    assert.equal(Math.floor(b.entity.position.y), 61, 'down the hole');
+    assert.ok(r.dugIn || r.dugInFailed, JSON.stringify(r));
 });
 
 test('flee that runs out of time with a zombie still close behind climbs out of reach', async () => {

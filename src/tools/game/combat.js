@@ -242,7 +242,7 @@ export function createCombat(ctx) {
     );
     add(
         'flee',
-        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 42 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true); when pinned, walled off from one with others still close, or out of time with mobs (none that shoot) still chasing within 24 blocks, it climbs three blocks on blocks from your inventory, out of reach of mobs on the ground (pillared); break the blocks under you to come down. Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
+        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 42 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true); when pinned, walled off from one with others still close, or out of time with mobs (none that shoot) still chasing within 24 blocks, it climbs three blocks on blocks from your inventory, out of reach of mobs on the ground (pillared); break the blocks under you to come down. With too few blocks to climb on it digs three down into plain ground and seals the opening with what the digging gave (dugIn); return_to_surface gets you out. Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             distance: integer(4, 48),
@@ -602,6 +602,13 @@ export function createCombat(ctx) {
                 (stoppedBecause === 'cornered' || (walled && stillClose.length) || chasedStill)
             )
                 pillar = await pillarUp().catch(error => ({ ok: false, why: String(error?.message ?? error) }));
+            // Nothing to climb on (often just after dying): dig in instead, as a player would, sealing the top with
+            // what the digging gave (8 of 51 flees in r177-r188 failed to climb for want of blocks).
+            let dugIn = null;
+            if (pillar && !pillar.ok && /fewer than 3 blocks/.test(pillar.why ?? '') && ctx.digIn && !signal?.aborted)
+                dugIn = await ctx
+                    .digIn(active, signal, { sealFromDrops: true })
+                    .catch(error => ({ sheltered: false, why: String(error?.message ?? error).slice(0, 200) }));
             const ts = threats();
             const now = nearest(ts);
             const t = live(target.id);
@@ -611,11 +618,20 @@ export function createCombat(ctx) {
                 distanceBefore: r2(before),
                 distanceNow: t ? r2(t.position.distanceTo(me())) : 'target gone',
                 nearestHostile: Number.isFinite(now) ? r2(now) : 'none nearby',
-                safe: clearOf(ts) || Boolean(pillar?.ok) || (Boolean(walled) && !stillClose.length),
+                safe:
+                    clearOf(ts) ||
+                    Boolean(pillar?.ok) ||
+                    Boolean(dugIn?.sheltered) ||
+                    (Boolean(walled) && !stillClose.length),
                 ...(pillar?.ok
                     ? { pillared: { height: pillar.height, standingAt: pillar.standingAt, block: pillar.block } }
                     : pillar
                       ? { pillarFailed: pillar.why }
+                      : {}),
+                ...(dugIn?.sheltered
+                    ? { dugIn: { at: dugIn.at, seal: dugIn.seal, sealedWith: dugIn.sealedWith } }
+                    : dugIn
+                      ? { dugInFailed: dugIn.why }
                       : {}),
                 ...(seen.size > 1 ? { alsoAvoided: seen.size - 1 } : {}),
                 ...(walled ? { walled } : {}),
