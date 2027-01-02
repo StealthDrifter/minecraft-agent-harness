@@ -691,6 +691,14 @@ export function createBuilding(ctx) {
     // Dig three blocks straight down into natural ground and seal the opening above your head: the shelter tool,
     // and flee's way out when there are no blocks to climb on (sealFromDrops: seal with what the digging gave).
     async function digIn(active, signal, { sealFromDrops = false } = {}) {
+        // Come to a stop first: straight out of a sprint you slide on and can jump a block, and the hole ends up
+        // dug beside you (probe r191).
+        active.clearControlStates?.();
+        for (let i = 0; i < 12; i++) {
+            const v = active.entity.velocity;
+            if (active.entity.onGround !== false && (!v || Math.hypot(v.x, v.z) < 0.02)) break;
+            await new Promise(r => setTimeout(r, 100));
+        }
         const p = active.entity.position;
         const x = Math.floor(p.x),
             z = Math.floor(p.z),
@@ -742,6 +750,18 @@ export function createBuilding(ctx) {
                 'You carry no block to seal the opening with (dirt, cobblestone, planks...). Get one first; digging here also gives you dirt or stone.',
             );
         const sleep = ms => new Promise(r => setTimeout(r, ms));
+        // Step to the middle of the block first: standing over its edge, you stay up on the next one when the
+        // block under you goes (probe r190: dug three and was still two above the bottom).
+        const V = active.entity.position.constructor;
+        for (let i = 0; i < 15; i++) {
+            const q = active.entity.position;
+            if (Math.abs(x + 0.5 - q.x) < 0.2 && Math.abs(z + 0.5 - q.z) < 0.2) break;
+            await active.lookAt?.(new V(x + 0.5, q.y + (active.entity.eyeHeight ?? 1.62), z + 0.5), true);
+            active.setControlState?.('forward', true);
+            await sleep(60);
+            active.setControlState?.('forward', false);
+            await sleep(40);
+        }
         for (const yy of [y - 1, y - 2, y - 3]) {
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
             const b = at(active, x, yy, z);
@@ -751,11 +771,14 @@ export function createBuilding(ctx) {
             for (let i = 0; i < 20 && Math.floor(active.entity.position.y + 0.01) > yy; i++) await sleep(100);
             if (!sealWith()) await sleep(250);
         }
+        // Let the fall finish: sealing while your head is still in the opening fails (probe r189).
+        for (let i = 0; i < 20 && !(active.entity.position.y <= y - 3 + 0.05 && active.entity.onGround !== false); i++)
+            await sleep(100);
         const fy = Math.floor(active.entity.position.y + 0.01);
         if (fy > y - 3)
             throw failWith(
                 'action_failed',
-                `Dug the hole but you did not drop into it (you are at y=${fy}). Try again.`,
+                `Dug the hole at ${x},${y - 3}..${y - 1},${z} but you did not drop into it (you are at ${Math.round(active.entity.position.x * 10) / 10},${fy},${Math.round(active.entity.position.z * 10) / 10}). Try again.`,
             );
         const item = sealWith();
         if (!item)
