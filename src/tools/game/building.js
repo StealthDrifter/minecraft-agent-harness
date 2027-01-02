@@ -1025,7 +1025,19 @@ export function createBuilding(ctx) {
             }
             const left = cells.length - done.size - present.size;
             // Floating bottom cells usually mean y1 was guessed: say where the ground under the box really is.
-            const floating = [...failures.values()].some(f => f.code === 'no_support' && f.at.y === y0);
+            // Bottom blocks can also go in held up by their neighbours alone, leaving the box hanging over a dip.
+            const lowestBuilt = new Map();
+            for (const c of cells) {
+                const k = `${c.x},${c.z}`;
+                if (at(active, c.x, c.y, c.z)?.name !== a.block) continue;
+                if (!lowestBuilt.has(k) || lowestBuilt.get(k).y > c.y) lowestBuilt.set(k, c);
+            }
+            const overAir = [...lowestBuilt.values()].filter(c => {
+                const b = at(active, c.x, c.y - 1, c.z);
+                return b && !solidSupport(b) && b.name !== a.block;
+            });
+            const floating =
+                overAir.length > 0 || [...failures.values()].some(f => f.code === 'no_support' && f.at.y === y0);
             let ground = null;
             if (floating) {
                 const heights = [];
@@ -1061,6 +1073,12 @@ export function createBuilding(ctx) {
                 box: { from: { x: x0, y: y0, z: z0 }, to: { x: x1, y: y1, z: z1 }, shape: a.shape },
                 cells: cells.length,
                 ...(foundation.length ? { foundation: foundation.length } : {}),
+                ...(overAir.length
+                    ? {
+                          bottomOverAir: overAir.length,
+                          bottomOverAirAt: overAir.slice(0, 4).map(c => ({ x: c.x, y: c.y, z: c.z })),
+                      }
+                    : {}),
                 ...(groundFilled.length ? { groundFilled: groundFilled.length } : {}),
                 ...(towerCleanup
                     ? {

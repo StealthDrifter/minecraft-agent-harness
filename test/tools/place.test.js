@@ -728,6 +728,27 @@ test('place_box walls started a block above flat ground get a foundation all rou
     assert.equal(w.cells.get('1,-60,1'), undefined, 'interior gets no foundation');
 });
 
+test('place_box says when bottom blocks are over air, held up only by their neighbours', async () => {
+    // Ground at y=-61; a dirt pillar up to y=-58 under one end of a plank row at y=-57.
+    const pillar = [-60, -59, -58].map(y => [0, y, 0, 'dirt']);
+    const row = [0, 1, 2].map(x => [x, -57, 0, 'oak_planks']);
+    const w = makeWorld([...floor, ...pillar, ...row], { at: [-3.5, -60, -3.5] });
+    const r = await w.run('place_box', {
+        block: 'oak_planks',
+        x1: 0,
+        y1: -57,
+        z1: 0,
+        x2: 2,
+        y2: -57,
+        z2: 0,
+        shape: 'solid',
+    });
+    assert.equal(r.isError, undefined, JSON.stringify(r.details).slice(0, 600));
+    assert.equal(r.details.result.bottomOverAir, 2);
+    assert.deepEqual(r.details.result.bottomOverAirAt.map(c => c.x).sort(), [1, 2]);
+    assert.match(r.details.result.hint, /floats/);
+});
+
 test('place_box on a hillside follows the ground: cells inside the hill count as filled', async () => {
     // Ground rises two blocks on the x=0 side; a wall box from y=-60 to -57 is half in the hill there.
     const hill = [];
