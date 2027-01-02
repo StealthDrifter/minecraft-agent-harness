@@ -91,7 +91,7 @@ function recipeLine(active, itemName) {
 
 // Walks while mining place nothing: a pathfinder pillar or bridge would be left standing in the world.
 // Reaching a log high up goes through climbToward, which takes its scaffold back down.
-function noPlacing(movements) {
+export function noPlacing(movements) {
     movements.allow1by1towers = false;
     movements.scafoldingBlocks = []; // (the pathfinder's own spelling)
     return movements;

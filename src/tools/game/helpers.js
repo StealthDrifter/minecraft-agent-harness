@@ -298,16 +298,20 @@ export function createHelpers(ctx) {
             return b && b.boundingBox !== 'block';
         };
         let best = null;
-        for (let r = 1; r <= 2; r++)
+        // From the middle of a roof the edge is a few steps away: the cells on the straight way there must
+        // be open with a floor under them, so the walk there is a walk and the fall happens at the edge.
+        const walkable = (x, z) => open(x, fy, z) && open(x, fy + 1, z) && !open(x, fy - 1, z);
+        for (let r = 1; r <= 4; r++)
             for (let dx = -r; dx <= r; dx++)
                 for (let dz = -r; dz <= r; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
                     const x = px + dx,
                         z = pz + dz;
                     if (!open(x, fy, z) || !open(x, fy + 1, z)) continue;
-                    // r=2 needs the cell between to be open too, so the step there is a walk, not a jump.
-                    if (r === 2 && !open(px + Math.sign(dx), fy, pz + Math.sign(dz))) continue;
-                    if (r === 2 && !open(px + Math.sign(dx), fy + 1, pz + Math.sign(dz))) continue;
+                    let clear = true;
+                    for (let k = 1; k < r && clear; k++)
+                        clear = walkable(px + Math.round((dx * k) / r), pz + Math.round((dz * k) / r));
+                    if (!clear) continue;
                     const drop = openDropBelow(active, x, fy, z, maxDrop + 1);
                     if (!(drop > SAFE_DROP && drop <= maxDrop)) continue;
                     if (!best || drop < best.drop || (drop === best.drop && r < best.r)) best = { x, z, r, drop };

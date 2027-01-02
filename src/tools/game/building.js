@@ -2,6 +2,7 @@ import { abortError, failWith, failureCode, failureFacts, withFailureCode } from
 import { NATURAL_TERRAIN, SAFE_DROP, guardBuiltBlocks } from './guards.js';
 import { PLACE_LINE_MS, PLACE_MS, requireFunction, untilAbort } from './runtime.js';
 import { choice, coords, integer, name, object } from './schema.js';
+import { lookAtGoal, noPlacing } from './gathering.js';
 
 const CELL_MS = 30000;
 
@@ -108,19 +109,62 @@ export function createBuilding(ctx) {
             const inWay = [a.y, a.y + 1]
                 .map(y => at(active, a.x, y, a.z))
                 .filter(b => b && !replaceable.includes(b.name) && ctx.built?.has?.(b.position));
-            // Any open face of a wall block can be dug, as break_block does; reachBlock alone asks for more.
+            // The door stands on the block below; with nothing solid there it would not go in, and the wall
+            // would be left with a hole. Say so before breaking anything.
+            const below = at(active, a.x, a.y - 1, a.z);
+            if (inWay.length && below && !solidSupport(below))
+                throw fail(
+                    'no_support',
+                    `A door must stand on a solid block, and ${a.x},${a.y - 1},${a.z} below this spot holds ${below.name}, so no doorway was cut.`,
+                    `place(${a.x},${a.y - 1},${a.z},<a full block>), then place the door here again; or pick a wall spot with solid ground under it`,
+                    { observed: target.name, below: { x: a.x, y: a.y - 1, z: a.z, block: below.name } },
+                );
+            // Reached and dug the way break_block does it: any open face within reach will do.
             const faceSeen = blk =>
+                blk &&
+                active.entity.position.distanceTo(blk.position) <= 5 &&
                 (perception.isBlockFaceVisible ?? requireFunction(perception, 'isBlockVisible'))(active, blk, 4.5);
+            const fresh = b => at(active, b.position.x, b.position.y, b.position.z) ?? b;
+            const approach = async b => {
+                const { goals, Movements } = await pathfinderModule();
+                const onAbort = () => {
+                    try {
+                        active.pathfinder.setGoal(null);
+                        active.pathfinder.stop();
+                    } catch {}
+                };
+                signal?.addEventListener('abort', onAbort, { once: true });
+                try {
+                    // Walk only: no pillars or bridges left behind, and no digging down into the ground.
+                    const moves = noPlacing(new Movements(active));
+                    moves.canDig = false;
+                    active.pathfinder.setMovements(moves);
+                    await ctx.withDeadline(active, active.pathfinder.goto(lookAtGoal(goals, b, active.world)), 20000);
+                } catch (error) {
+                    if (signal?.aborted || error?.name === 'AbortError') throw signal?.reason ?? error;
+                } finally {
+                    signal?.removeEventListener('abort', onAbort);
+                }
+            };
             for (const b of inWay) {
                 try {
                     let r = b;
-                    if (!faceSeen(b))
-                        try {
-                            r = await reachBlock(active, b, signal);
-                        } catch (error) {
-                            r = at(active, b.position.x, b.position.y, b.position.z) ?? b;
-                            if (signal?.aborted || !faceSeen(r)) throw error;
-                        }
+                    if (!faceSeen(r)) {
+                        await approach(b);
+                        r = fresh(b);
+                    }
+                    // Up on a roof with no walkable way down: jump off an edge you can survive, as place
+                    // does, then try again from the ground.
+                    if (
+                        !faceSeen(r) &&
+                        b.position.y < Math.floor(active.entity.position.y) - SAFE_DROP &&
+                        (await ctx.stepDown?.(active, signal))
+                    ) {
+                        r = fresh(b);
+                        if (!faceSeen(r)) await approach(b);
+                        r = fresh(b);
+                    }
+                    if (!faceSeen(r)) throw new Error('no spot with a view of it could be reached');
                     await untilAbort(active.dig(r, true), signal);
                 } catch (error) {
                     if (signal?.aborted || error?.name === 'AbortError') throw error;

@@ -212,6 +212,18 @@ test('a door into a wall agents built cuts the doorway through it, then places t
     assert.equal(w.cells.get('2,-58,0'), 'oak_planks', 'the wall above the doorway stays');
     assert.equal(w.cells.get('2,-60,0'), 'oak_door');
 });
+test('a door into a built wall over a dip cuts nothing when there is no floor under the door', async () => {
+    const wall = [];
+    for (let x = 0; x <= 4; x++) for (let y = -59; y <= -57; y++) wall.push([x, y, 0, 'oak_planks']);
+    const ours = new Set(wall.map(([x, y, z]) => `${x},${y},${z}`));
+    const built = { has: p => ours.has(`${p.x},${p.y},${p.z}`), builder: () => 'Ada' };
+    const dip = floor.filter(([x, , z]) => !(x === 2 && z === 0));
+    const w = makeWorld([...dip, ...wall], { at: [2.5, -60, -2.5], built });
+    const r = await w.run('place', { x: 2, y: -59, z: 0, block: 'oak_door' });
+    assert.equal(failureCode(r), 'no_support');
+    assert.match(r.details.error, /no doorway was cut/);
+    assert.deepEqual(w.dug, []);
+});
 test('natural terrain in the target cell is mined out first, then placed', async () => {
     const w = makeWorld([...floor, [1, -60, 0, 'dirt']]);
     const r = await w.run('place', { x: 1, y: -60, z: 0, block: 'oak_planks' });

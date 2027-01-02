@@ -526,12 +526,17 @@ export async function breakBlockAt(bot, x, y, z) {
 // west. Null when the doorway has no clear wall direction. Mineflayer yaw: 0 north, pi south,
 // pi/2 west, -pi/2 east.
 export function doorFacingYaw(bot, cell) {
-    const solid = (dx, dz) => bot.blockAt(cell.offset(dx, 0, dz))?.boundingBox === 'block';
+    const solid = (dx, dy, dz) => bot.blockAt(cell.offset(dx, dy, dz))?.boundingBox === 'block';
     const p = bot.entity.position;
-    const alongX = solid(1, 0) && solid(-1, 0) && !solid(0, 1) && !solid(0, -1);
-    const alongZ = solid(0, 1) && solid(0, -1) && !solid(1, 0) && !solid(-1, 0);
-    if (alongX) return p.z < cell.z + 0.5 ? Math.PI : 0;
-    if (alongZ) return p.x < cell.x + 0.5 ? -Math.PI / 2 : Math.PI / 2;
+    // The wall is the axis with solid blocks on both sides. Ground rising against one side of the wall (a
+    // house on a slope) can make the other axis half solid too, so only a full pair counts, and the upper
+    // door cell, less often buried, is read first.
+    for (const dy of [1, 0]) {
+        const alongX = solid(1, dy, 0) && solid(-1, dy, 0);
+        const alongZ = solid(0, dy, 1) && solid(0, dy, -1);
+        if (alongX && !alongZ) return p.z < cell.z + 0.5 ? Math.PI : 0;
+        if (alongZ && !alongX) return p.x < cell.x + 0.5 ? -Math.PI / 2 : Math.PI / 2;
+    }
     return null;
 }
 
