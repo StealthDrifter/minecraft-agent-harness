@@ -488,7 +488,7 @@ export function createPlacement(ctx) {
         if (!item) throw new Error('no scaffold block available');
         await active.equip(item, 'hand');
         const V = active.entity.position.constructor;
-        for (let level = 0; level < chosen.height; level++) {
+        for (let level = 0, tries = 0; level < chosen.height; level++) {
             if (signal?.aborted) throw signal.reason ?? abortError('Tool cancelled');
             const floorY = Math.floor(active.entity.position.y + 0.01);
             const cell = { x: chosen.stand.x, y: floorY, z: chosen.stand.z };
@@ -503,10 +503,21 @@ export function createPlacement(ctx) {
             try {
                 await active.placeBlock(below, new V(0, 1, 0));
             } catch (error) {
-                if (at(active, cell.x, cell.y, cell.z)?.name !== name)
+                // The server's confirmation can come late (a busy server, or a hit mid-jump): look again before
+                // calling it refused, then try the jump once more.
+                for (let i = 0; i < 6 && at(active, cell.x, cell.y, cell.z)?.name !== name; i++)
+                    await new Promise(r => setTimeout(r, 100));
+                if (at(active, cell.x, cell.y, cell.z)?.name !== name) {
+                    if (tries++ < 1) {
+                        for (let i = 0; i < 20 && !active.entity.onGround; i++)
+                            await new Promise(r => setTimeout(r, 50));
+                        level--;
+                        continue;
+                    }
                     throw new Error(
                         `scaffold at ${cellKey(cell)} refused: ${String(error?.message ?? error).slice(0, 80)}`,
                     );
+                }
             }
             placedCells.push({ ...cell, name });
             for (let i = 0; i < 40 && !(active.entity.onGround && active.entity.position.y >= floorY + 0.99); i++)

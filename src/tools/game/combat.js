@@ -23,7 +23,7 @@ function fightCanStart(a, active) {
 }
 
 export function createCombat(ctx) {
-    const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx;
+    const { add, body, pathfinderModule, peers, perception, r2, sleepAbortable } = ctx; // ctx.tower etc. are read when used
     // Line of sight does not depend on where you face, so a target out of sight is refused before the call
     // can cancel a reflex (a skeleton shooting from behind leaves, say).
     const attackCanStart = (a, active) => {
@@ -225,7 +225,7 @@ export function createCombat(ctx) {
     );
     add(
         'flee',
-        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 42 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true). Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
+        'Run away from hostiles: sprints along a walkable route (no digging) that keeps away from every hostile within reach, re-planning about twice a second as they move or new ones appear, until you are `distance` blocks (default 16) from all of them (at least 24 from shooters such as skeletons, and 42 from zombies, which keep chasing that far) or `seconds` pass (default 30). In a narrow passage with an attacker close behind, or when no route leads away, it blocks the passage between you and the attacker with a block from your inventory (`wall`, default true); when pinned, walled off from one with others still close, or out of time with mobs (none that shoot) still chasing within 24 blocks, it climbs three blocks on blocks from your inventory, out of reach of mobs on the ground (pillared); break the blocks under you to come down. Omit id to flee whatever last hurt you, or the nearest hostile. Reports how far you got, whether you are safe, whether you walled off the passage, or that you are cornered (it gives up within a couple of seconds when pinned, so you can fight).',
         {
             id: integer(0, Number.MAX_SAFE_INTEGER),
             distance: integer(4, 48),
@@ -436,6 +436,27 @@ export function createCombat(ctx) {
                     ? { ok: true, placed, block: item.name }
                     : { ok: false, why: 'could not place a block there' };
             };
+            const pillarUp = async () => {
+                const { tower, scaffoldName, passable } = ctx;
+                if (![tower, scaffoldName, passable].every(f => typeof f === 'function'))
+                    return { ok: false, why: 'no way to build up here' };
+                const name = scaffoldName(active);
+                const have = (active.inventory?.items?.() ?? [])
+                    .filter(i => i.name === name)
+                    .reduce((n, i) => n + i.count, 0);
+                if (!name || have < 3) return { ok: false, why: 'fewer than 3 blocks to stand on' };
+                const p = me();
+                const fx = Math.floor(p.x),
+                    fy = Math.floor(p.y + 0.01),
+                    fz = Math.floor(p.z);
+                const V = p.constructor;
+                for (const dy of [2, 3, 4])
+                    if (!passable(active.blockAt?.(new V(fx, fy + dy, fz))))
+                        return { ok: false, why: 'no head room above' };
+                const cells = [];
+                await tower(active, { stand: { x: fx, y: fy, z: fz }, height: 3, scaffold: name }, signal, cells);
+                return { ok: true, height: cells.length, standingAt: { x: fx, y: fy + 3, z: fz }, block: name };
+            };
             let stoppedForWall = false,
                 cornerSince = 0;
             let lastPts = null,
@@ -464,6 +485,15 @@ export function createCombat(ctx) {
                         cornerSince = 0;
                     }
                     const close = ts.find(t => t.position.distanceTo(me()) <= 3.5);
+                    // Two or more at arm's length and no ground gained for a second: surrounded; climb at once
+                    // rather than spend the seconds each failed route and wall costs in hits.
+                    const crowd = ts.filter(t => t.position.distanceTo(me()) <= 2.5 && !RANGED.test(t.name ?? ''));
+                    if (wall && crowd.length >= 2 && Date.now() - lastGain > 1000) {
+                        cornered = true;
+                        wallNote = `surrounded by ${crowd.length} at arm's length`;
+                        stoppedBecause = 'cornered';
+                        break;
+                    }
                     const stuck = noPath || Date.now() - lastGain > 2500;
                     if (wall && close && exits() <= 2) {
                         stoppedForWall = false;
@@ -514,6 +544,25 @@ export function createCombat(ctx) {
                 signal?.removeEventListener('abort', stopPath);
                 active.removeListener?.('path_update', onPath);
             }
+            // Pinned, or walled off from one attacker with others still at arm's length: climb three blocks on
+            // blocks from the inventory, where a mob on the ground cannot reach you (as a player would). Three high:
+            // a zombie jumping at you from the ground still reached one standing two up (probe r170).
+            let pillar = null;
+            const stillClose = threats().filter(
+                t => t.id !== walled?.id && t.position.distanceTo(me()) <= 3.5 && !RANGED.test(t.name ?? ''),
+            );
+            // Out of time with mobs still chasing and none that shoot: the same climb, rather than stand and wait.
+            const left = threats();
+            const chasedStill =
+                stoppedBecause === 'time limit' &&
+                left.some(t => t.position.distanceTo(me()) <= 24) &&
+                !left.some(t => RANGED.test(t.name ?? '') && t.position.distanceTo(me()) <= 24);
+            if (
+                wall &&
+                !signal?.aborted &&
+                (stoppedBecause === 'cornered' || (walled && stillClose.length) || chasedStill)
+            )
+                pillar = await pillarUp().catch(error => ({ ok: false, why: String(error?.message ?? error) }));
             const ts = threats();
             const now = nearest(ts);
             const t = live(target.id);
@@ -523,7 +572,12 @@ export function createCombat(ctx) {
                 distanceBefore: r2(before),
                 distanceNow: t ? r2(t.position.distanceTo(me())) : 'target gone',
                 nearestHostile: Number.isFinite(now) ? r2(now) : 'none nearby',
-                safe: clearOf(ts) || Boolean(walled),
+                safe: clearOf(ts) || Boolean(pillar?.ok) || (Boolean(walled) && !stillClose.length),
+                ...(pillar?.ok
+                    ? { pillared: { height: pillar.height, standingAt: pillar.standingAt, block: pillar.block } }
+                    : pillar
+                      ? { pillarFailed: pillar.why }
+                      : {}),
                 ...(seen.size > 1 ? { alsoAvoided: seen.size - 1 } : {}),
                 ...(walled ? { walled } : {}),
                 ...(cornered && !walled

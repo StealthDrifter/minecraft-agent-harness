@@ -308,6 +308,72 @@ test('flee reports cornered when the attacker blocks the only gap and no route e
     assert.equal(r.safe, false);
 });
 
+test('flee pinned in the open climbs three blocks out of reach', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    b.pathfinder.setGoal = () => {};
+    b.on = (ev, fn) => {
+        if (ev === 'path_update') setTimeout(() => fn({ status: 'noPath', path: [] }), 10);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.5, 64, 0.5) };
+    b.entities[10] = { id: 10, name: 'zombie', type: 'hostile', position: new Vec3(-0.5, 64, 1.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 4 });
+    assert.deepEqual(r.pillared, { height: 3, standingAt: { x: 0, y: 67, z: 0 }, block: 'cobblestone' });
+    assert.equal(r.safe, true);
+    assert.equal(Math.floor(b.entity.position.y), 67);
+});
+
+test('flee that runs out of time with a zombie still close behind climbs out of reach', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    b.pathfinder.setGoal = () => {};
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(6.5, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    let t = 0;
+    b.entity.position = new Vec3(0.5, 64, 0.5);
+    const keepUp = setInterval(() => {
+        t++;
+        b.entities[9].position = new Vec3(6.5 - (t % 2), 64, 0.5);
+    }, 200);
+    const r = await run(b, 'flee', { seconds: 1 }).finally(() => clearInterval(keepUp));
+    assert.equal(r.pillared?.height, 3, JSON.stringify(r));
+    assert.equal(r.safe, true);
+});
+
+test('flee out of time with a skeleton about does not climb into its line of fire', async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    b.pathfinder.setGoal = () => {};
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(6.5, 64, 0.5) };
+    b.entities[10] = { id: 10, name: 'skeleton', type: 'hostile', position: new Vec3(-10.5, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 1 });
+    assert.equal(r.pillared, undefined);
+});
+
+test("flee surrounded at arm's length climbs within a couple of seconds, not after the time runs out", async () => {
+    const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
+    b.pathfinder.setGoal = () => {};
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.8, 64, 0.5) };
+    b.entities[10] = { id: 10, name: 'husk', type: 'hostile', position: new Vec3(-0.8, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    const t0 = Date.now();
+    const r = await run(b, 'flee', { seconds: 20 });
+    assert.equal(r.pillared?.height, 3, JSON.stringify(r));
+    assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+});
+
+test('flee pinned under a low ceiling says why it could not climb', async () => {
+    const b = world((x, y, z) => y <= 63 || y === 67, [0.5, 64, 0.5]);
+    b.pathfinder.setGoal = () => {};
+    b.on = (ev, fn) => {
+        if (ev === 'path_update') setTimeout(() => fn({ status: 'noPath', path: [] }), 10);
+    };
+    b.entities[9] = { id: 9, name: 'zombie', type: 'hostile', position: new Vec3(1.5, 64, 0.5) };
+    b.pi_lastAttacker = 9;
+    const r = await run(b, 'flee', { seconds: 4 });
+    assert.equal(r.pillarFailed, 'no head room above');
+    assert.equal(r.safe, false);
+});
+
 test('flee with a gone id and no hostiles fails with not_found', async () => {
     const b = world((x, y, z) => y <= 63, [0.5, 64, 0.5]);
     const tools = createGameTools({ bot: b, observe: async () => ({ state: {}, frame: null }) });
